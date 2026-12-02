@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {instance,solve} from '../src/engine.mjs';
+
+const create=(id,model,values={})=>{const n=instance(id,model,0,0);Object.assign(n.values,values);return n;};
+const wire=(a,b,type='xlr')=>({id:a+'-'+b,a,b,type});
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,`${a} differs from ${b}`);
+
+test('UMC MIX changes monitor outputs while USB capture continues',()=>{
+  const [mic,umc,pc]=[create('mic','podmic'),create('umc','umc',{mix:0}),create('pc','laptop')];
+  const wiring=[wire('mic/xlr','umc/mic1'),wire('pc/usb','umc/usb','usb')];
+  let solved=solve([mic,umc,pc],wiring);
+  assert.ok(solved.level('umc/main1')>0);
+  near(solved.level('umc/main1'),solved.level('umc/main2'));
+  const captured=solved.level('pc/record:1');
+  assert.ok(captured>0);
+  umc.values.mix=100;
+  solved=solve([mic,umc,pc],wiring);
+  assert.ok(solved.meter.get('umc/main1').has('pc/source1'));
+  assert.ok(!solved.meter.get('umc/main1').has('mic/capsule'));
+  near(solved.level('pc/record:1'),captured);
+});
+
+test('MONITOR B listens to playback 3–4 independently of MAIN OUT',()=>{
+  const umc=create('it','umc',{mix:100,b:true,main:0});
+  const pc=create('host','laptop',{ch3:true,ch4:true});
+  const result=solve([umc,pc],[wire('host/usb','it/usb','usb')]);
+  assert.equal(result.level('it/main1'),0);
+  assert.deepEqual([...result.meter.get('it/phones').keys()].sort(),['host/source3','host/source4']);
+});
+
+test('AT2020 requires switched phantom on the XLR path',()=>{
+  const mic=create('mic','at2020'),umc=create('it','umc');
+  const wiring=[wire('mic/xlr','it/mic1')];
+  assert.equal(solve([mic,umc],wiring).level('it/mic1'),0);
+  umc.values.phantom=true;
+  assert.ok(solve([mic,umc],wiring).level('it/mic1')>0);
+});
+
+test('two mixer inputs can be connected, but do not carry a source',()=>{
+  const console=create('zed','zed');
+  const r=solve([console],[wire('zed/mic1','zed/mic2','patch')]);
+  assert.equal(r.wires[0].code,'inputs');
+  assert.equal(r.wires[0].level,0);
+});
+
+test('electrical feedback is detected without propagating endlessly',()=>{
+  const console=create('zed','zed');
+  const r=solve([console],[wire('zed/left','zed/line1','xlrtrs')]);
+  assert.ok(r.feedback.length);
+  console.values.fade1=0;
+  assert.equal(solve([console],[wire('zed/left','zed/line1','xlrtrs')]).feedback.length,0);
+});
+
+test('pre-fader AUX survives closing the fader; post-fader AUX does not',()=>{
+  const console=create('zed','zed',{fade1:0,send1_1:80,send3_1:80});
+  const mic=create('mic','sm58');
+  const r=solve([console,mic],[wire('mic/xlr','zed/mic1')]);
+  assert.ok(r.level('zed/aux1')>0);
+  assert.equal(r.level('zed/aux3'),0);
+});
+
+test('speaker output distinguishes incompatible plug, risk, and a valid load',()=>{
+  const nodes=[create('amp','crown'),create('sp','jbl'),create('it','umc'),create('tone','tone')];
+  const r=solve(nodes,[wire('tone/out','amp/trs1','trs'),wire('amp/sp1','sp/sp','speakon'),wire('amp/sp1','it/jack1','speakon'),wire('amp/sp1','it/jack1','patch')]);
+  assert.ok(r.level('sp/listen')>0);
+  assert.deepEqual(r.wires.map(w=>w.code),['analog','analog','incompatible','danger']);
+});

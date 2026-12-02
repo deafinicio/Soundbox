@@ -1,0 +1,154 @@
+import {byId, parameters} from './devices.mjs';
+
+export const cables = {
+  xlr:{label:'XLR · F ↔ M',ends:['XLR-M','XLR-F'],color:'#9bd7a8'},
+  trs:{label:'Jack 6,3 мм · TRS',ends:['TRS','TRS'],color:'#e2b470'},
+  ts:{label:'Jack 6,3 мм · TS',ends:['TS','TS'],color:'#f3cf77'},
+  rca:{label:'RCA',ends:['RCA','RCA'],color:'#ef867a'},
+  usb:{label:'USB-A ↔ USB-B',ends:['USB-A','USB-B'],color:'#9cc1f1'},
+  aux:{label:'Mini-jack 3,5 мм · TRS',ends:['3.5 TRS','3.5 TRS'],color:'#cdacec'},
+  aux63:{label:'Jack 6,3 ↔ 3,5 мм · TRS',ends:['TRS','3.5 TRS'],color:'#cdacec'},
+  xlrtrs:{label:'XLR-F ↔ TRS',ends:['XLR-M','TRS'],color:'#b6d4a1'},
+  trsx:{label:'TRS ↔ XLR-M',ends:['TRS','XLR-F'],color:'#b6d4a1'},
+  speakon:{label:'speakON · 1+/1−',ends:['speakON','speakON'],color:'#e4885d'},
+  speakerJack:{label:'Акустичний Jack · TS',ends:['TS','TS'],color:'#f0966d'},
+  din:{label:'MIDI DIN · 5 pin',ends:['DIN','DIN'],color:'#bdd9d4'},
+  hdmi:{label:'HDMI',ends:['HDMI','HDMI'],color:'#b6c3dc'},
+  patch:{label:'Довільна перемичка · умовно',ends:null,color:'#e488a6'}
+};
+const analog = new Set(['mic','line','instrument','phones','speaker']);
+export const key = (node, port) => node + '/' + port;
+export const instance = (id, model, x, y) => ({id,model,x,y,values:parameters(byId[model])});
+const strength = (map=new Map()) => [...map.values()].reduce((a,b)=>a+Math.abs(b),0);
+const resultText = {
+  incompatible:'Штекер не підходить до гнізда.',
+  inputs:'Два входи. Джерело сигналу відсутнє.',
+  outputs:'Два виходи. Можливий конфлікт вихідних каскадів.',
+  unsupported:'Цей тип передачі ще не змодельовано.',
+  device:'Цей порт потребує підтримуваного хоста або маршруту.',
+  danger:'Вихід потужності на сигнальному вході. Можливе пошкодження.',
+  phantom:'Постійна напруга на виході джерела. Ризик залежить від електроніки та розпайки.',
+  speaker:'Для пасивної колонки потрібен вихід підсилювача.',
+  mismatch:'Рівень або тип сигналу відрізняється від режиму входу.'
+};
+
+function physical(a,b,cable) {
+  if (!cable.ends) return true;
+  const matches = (p,f) => p.format===f||p.alt===f;
+  const [first, second] = cable.ends;
+  return (matches(a,first)&&matches(b,second))||(matches(a,second)&&matches(b,first));
+}
+function classify(a,b,cable) {
+  if (!a || !b || !cable) return {code:'incompatible'};
+  if (!physical(a.port,b.port,cable)) return {code:'incompatible'};
+  if (a.port.signal==='usb'&&b.port.signal==='usb') {
+    return [a.node.model,b.node.model].includes('laptop')&&[a.node.model,b.node.model].includes('umc') ? {code:'usb'} : {code:'device'};
+  }
+  if (a.port.direction==='in'&&b.port.direction==='in') return {code:'inputs'};
+  if (a.port.direction==='out'&&b.port.direction==='out') return {code:'outputs'};
+  if (!analog.has(a.port.signal)||!analog.has(b.port.signal)) return {code:'unsupported'};
+  const [source,target] = a.port.direction==='out'?[a,b]:[b,a];
+  if (source.port.signal==='speaker'&&target.port.signal!=='speaker') return {code:'danger'};
+  if (source.port.signal!=='speaker'&&target.port.signal==='speaker') return {code:'speaker'};
+  const phantom = target.port.phantom==='phantom'&&target.node.values.phantom && cable===cables.xlr;
+  const risk = target.port.phantom==='phantom'&&target.node.values.phantom &&
+    (cable===cables.trsx||!cable.ends||(phantom&&!source.port.phantom));
+  if (risk) return {code:'phantom'};
+  const targetType = target.port.mode?.startsWith('inst')&&target.node.values[target.port.mode]?'instrument':
+    target.port.mode?.startsWith('line')&&!target.node.values[target.port.mode]?'mic':target.port.signal;
+  const mismatch = (source.port.signal==='line'&&targetType==='mic')||
+    (source.port.signal==='mic'&&targetType==='line')||
+    (source.port.signal==='instrument'&&targetType==='line');
+  return {code:mismatch?'mismatch':'analog',source,target,phantom};
+}
+
+export function solve(nodes,wires) {
+  const ports=new Map(), edges=[], wireResults=[], seeds=[], power=new Map(), meter=new Map(), monitors=new Map();
+  const add=(from,to,gain,label,meta={})=>edges.push({from,to,gain,label,...meta});
+  for(const node of nodes) {
+    power.set(node.id,new Set());
+    for(const port of byId[node.model].ports) ports.set(key(node.id,port.id),{node,port});
+  }
+  for(const wire of wires) {
+    const a=ports.get(wire.a), b=ports.get(wire.b);
+    const result=classify(a,b,cables[wire.type]);
+    let tap=wire.a;
+    if (result.code==='usb') {
+      const [host,unit]=a.node.model==='laptop'?[a.node,b.node]:[b.node,a.node];
+      for(let n=1;n<=4;n++) {
+        add(key(host.id,'usbplay:'+n),key(unit.id,'play:'+n),1,'USB Playback '+n);
+        add(key(unit.id,'capture:'+n),key(host.id,'record:'+n),1,'USB Record '+n);
+      }
+      tap=key(unit.id,'play:1');
+    }
+    if (result.source) {
+      const {source,target,phantom}=result;
+      const from=key(source.node.id,source.port.id),to=key(target.node.id,target.port.id);
+      if (phantom) power.get(source.node.id).add(source.port.id);
+      const gain=result.code==='mismatch'&&source.port.signal==='instrument' ? .56 : 1;
+      add(from,to,gain,'Кабель '+cables[wire.type].label,{wire:wire.id});
+      tap=to;
+    }
+    wireResults.push({...wire,code:result.code,tap,description:resultText[result.code]});
+  }
+  for(const node of nodes) {
+    const model=byId[node.model];
+    for(const e of model.routes(node.values,power.get(node.id))) {
+      const endpoint=model.ports.find(p=>p.id===e.to);
+      const powered=endpoint?.phantom!=='required'||power.get(node.id).has(e.to);
+      add(key(node.id,e.from),key(node.id,e.to),powered?e.gain:0,e.label,{node:node.id});
+    }
+    for(const s of model.sources??[]) {
+      if (!s.enabled||node.values[s.enabled]) seeds.push({...s,id:key(node.id,s.at),at:key(node.id,s.at)});
+    }
+    if(model.listen) monitors.set(node.id,key(node.id,model.listen));
+  }
+
+  const outgoing=new Map(), vertices=new Set();
+  for(const edge of edges) {
+    vertices.add(edge.from); vertices.add(edge.to);
+    if(edge.gain<=0) continue;
+    if(!outgoing.has(edge.from)) outgoing.set(edge.from,[]);
+    outgoing.get(edge.from).push(edge);
+  }
+  const temporary=new Set(), done=new Set(), blocked=new Set();
+  function visit(v) {
+    if(done.has(v)) return;
+    temporary.add(v);
+    for(const edge of outgoing.get(v)??[]) {
+      if(temporary.has(edge.to)) blocked.add(edge);
+      else visit(edge.to);
+    }
+    temporary.delete(v);
+    done.add(v);
+  }
+  for(const v of vertices) visit(v);
+  const indegree=new Map([...vertices].map(v=>[v,0]));
+  for(const e of edges) if(e.gain>0&&!blocked.has(e)) indegree.set(e.to,indegree.get(e.to)+1);
+  const order=[...vertices].filter(v=>indegree.get(v)===0);
+  function at(v) {
+    if(!meter.has(v)) meter.set(v,new Map());
+    return meter.get(v);
+  }
+  for(const s of seeds) at(s.at).set(s.id,s.level);
+  for(const vertex of order) {
+    for(const edge of outgoing.get(vertex)??[]) {
+      if(blocked.has(edge)) continue;
+      for(const [id,value] of at(vertex)) {
+        at(edge.to).set(id,Math.min(32,(at(edge.to).get(id)??0)+value*edge.gain));
+      }
+      indegree.set(edge.to,indegree.get(edge.to)-1);
+      if(!indegree.get(edge.to)) order.push(edge.to);
+    }
+  }
+  return {
+    edges,ports,meter,seeds,monitors,
+    level:id=>strength(meter.get(id)), feedback:[...blocked],
+    wires:wireResults.map(w=>{
+      const good=['analog','usb','mismatch'].includes(w.code);
+      const shorted=w.code==='danger';
+      const level=good?strength(meter.get(w.tap)):0;
+      return {...w,level,state:shorted?'danger':good?(w.code==='mismatch'||level>=1?'warn':level>0?'signal':'idle'):'error'};
+    })
+  };
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101212">
+  <title>Soundbox — лабораторія сигналу</title>
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">▥</span><div><strong>soundbox<span>.</span></strong><small>ЛАБОРАТОРІЯ СИГНАЛУ</small></div></div>
+    <div class="top-actions"><button id="audio" aria-pressed="false">▷ Тестовий звук</button><button id="xray" aria-pressed="false">◉ Рентген</button></div>
+  </header>
+  <main class="layout">
+    <aside class="inventory" aria-label="Обладнання">
+      <h1>Обладнання</h1>
+      <input id="search" type="search" placeholder="Знайти прилад…" aria-label="Знайти прилад">
+      <div class="tabs"><button id="ready" aria-pressed="true">У пісочниці</button><button id="catalog" aria-pressed="false">Весь каталог</button></div>
+      <div id="devices"></div>
+    </aside>
+    <section class="work" aria-label="Комутаційне полотно">
+      <div class="toolbar">
+        <label>Кабель <select id="cable"></select></label>
+        <div class="tools"><button id="zoom-out" title="Зменшити" aria-label="Зменшити">−</button><output id="zoom-value">100%</output><button id="zoom-in" title="Збільшити" aria-label="Збільшити">+</button><button id="back" title="Скасувати останню дію" aria-label="Скасувати останню дію">↶</button><button id="reset">Очистити</button></div>
+      </div>
+      <div class="viewport" id="viewport">
+        <div id="canvas-size"><div id="board">
+          <svg id="wires" aria-label="Кабелі"></svg>
+          <div id="nodes"></div>
+        </div></div>
+      </div>
+      <div class="foot"><span id="status" role="status">Потягни кабель від одного гнізда до іншого.</span><span id="counts"></span></div>
+    </section>
+    <aside class="inspector" aria-label="Інспектор сигналу">
+      <h2>Інспектор</h2><div id="detail"></div>
+      <h2>Діагностика</h2><div id="diagnostics"></div>
+    </aside>
+  </main>
+  <script type="module" src="src/app.mjs"></script>
+</body>
+</html>
