@@ -169,7 +169,7 @@ const zed = {
   ],
   controls:[toggle('phantom','+48 V'),knob('master','MAIN',0,100,80,'%'),
     ...range(6).flatMap(n=>[
-      knob('gain'+n,'CH '+n+' · GAIN',0,60,32),knob('fade'+n,'CH '+n+' · FADER',0,100,75,'%'),
+      knob('gain'+n,'CH '+n+' · GAIN',0,60,32),{...knob('fade'+n,'CH '+n+' · FADER',0,100,75,'%'),fader:true},
       knob('pan'+n,'CH '+n+' · PAN',-100,100,0,'%'),toggle('mute'+n,'CH '+n+' · MUTE'),
       ...range(4).map(aux=>knob('send'+aux+'_'+n,'CH '+n+' · AUX '+aux,0,100,0,'%'))
     ])
@@ -188,13 +188,76 @@ const zed = {
   ]
 };
 
+const mg06 = {
+  id:'mg06',name:'Yamaha MG06',category:'Мікшери',kind:'console',
+  url:'https://data.yamaha.com/files/download/other_assets/0/330990/VHM5420_MG06X_OM_En_D0_views.pdf',
+  notes:'Змодельовано аналогову маршрутизацію, PAD, MONO/STEREO, +48 V і регулятори рівнів. Частотна дія HPF та EQ поза моделлю.',
+  ports:[
+    ...range(2).flatMap(n=>[input('mic'+n,'MIC '+n,'XLR-F','mic',{phantom:'phantom'}),input('line'+n,'LINE '+n,'TRS','line',{alt:'TS'})]),
+    ...[3,5].flatMap(n=>[input('line'+n,'L/MONO','TS','line'),input('line'+(n+1),'R','TS','line')]),
+    output('main1','OUT L XLR','XLR-M','line'),output('main2','OUT R XLR','XLR-M','line'),
+    output('jack1','OUT L TRS','TRS','line',{alt:'TS'}),output('jack2','OUT R TRS','TRS','line',{alt:'TS'}),
+    output('phones','PHONES','TRS','phones')
+  ],
+  controls:[
+    ...range(2).flatMap(n=>[toggle('pad'+n,'PAD '+n),knob('gain'+n,'GAIN '+n,0,46,30),knob('level'+n,'LEVEL '+n,0,100,75,'%')]),
+    ...[3,5].map(n=>knob('level'+n,'CH '+n+'/'+(n+1)+' · LEVEL',0,100,75,'%')),
+    toggle('phantom','+48 V'),toggle('mono','MONO',true),
+    knob('main','STEREO LEVEL',0,100,80,'%'),knob('volume','PHONES LEVEL',0,100,65,'%')
+  ],
+  routes:(v,_power,connected)=>[
+    ...range(2).flatMap(n=>{
+      const gain=v['gain'+n]-(v['pad'+n]?26:0);
+      return [
+        route('mic'+n,'pre'+n,'Мікрофонний преамп',db(gain)),
+        route('line'+n,'pre'+n,'Лінійний вхід',db(gain)),
+        ...range(2).filter(side=>v.mono||side===n).map(side=>route('pre'+n,'mix'+side,v.mono?'MONO':'STEREO',v['level'+n]/100))
+      ];
+    }),
+    ...[3,5].flatMap(n=>[
+      route('line'+n,'mix1','L',v['level'+n]/100),
+      route('line'+(n+1),'mix2','R',v['level'+n]/100),
+      ...(!connected.has('line'+(n+1))?[route('line'+n,'mix2','L/MONO → R',v['level'+n]/100)]:[])
+    ]),
+    ...range(2).flatMap(n=>[
+      route('mix'+n,'main'+n,'STEREO LEVEL → XLR',v.main/100),
+      route('mix'+n,'jack'+n,'STEREO LEVEL → TRS',v.main/100),
+      route('mix'+n,'phones','PHONES LEVEL',v.volume/100*.707)
+    ])
+  ]
+};
+
+const ha400 = {
+  id:'ha400',name:'Behringer HA400',category:'Моніторинг',kind:'di',
+  url:'https://mediadl.musictribe.com/media/PLM/data/docs/P0386/HA400_M_EN.pdf',
+  notes:'Кожен із чотирьох виходів отримує спільний сигнал і має свій LEVEL. У симуляторі рівні умовні.',
+  ports:[input('in','INPUT','TRS','line'),...range(4).map(n=>output('out'+n,'PHONES '+n,'TRS','phones'))],
+  controls:range(4).map(n=>knob('level'+n,'LEVEL '+n,0,100,65,'%')),
+  routes:v=>range(4).map(n=>route('in','out'+n,'LEVEL '+n,v['level'+n]/100))
+};
+
+const prodi = {
+  ...prod2,
+  id:'prodi',name:'Radial ProDI',
+  url:'https://www.radialeng.com/wp-content/uploads/2026/02/ProDI-ProD2-Manual-WEB-02-2026.pdf#page=7',
+  notes:'Один пасивний канал. THRU паралельний входу, а PAD −15 dB діє перед трансформатором. Ground Lift показує стан перемикача.',
+  ports:prod2.ports.filter(p=>p.id.endsWith('1')),
+  controls:prod2.controls.filter(c=>c.id==='pad1'||c.id==='lift'),
+  routes:v=>prod2.routes(v).filter(e=>e.from.endsWith('1'))
+};
+
 export const devices = [
-  umc, zed, atem, di,
+  umc, zed, mg06, atem, di,
   microphone('podmic','RØDE PodMic','https://edge.rode.com/pdf/page/1869/modules/4579/podmic_datasheet.pdf',-57,196),
   microphone('sm58','Shure SM58','https://www.shure.com/en-US/docs/guide/sm58',-54.5,245),
   microphone('sm57','Shure SM57','https://www.shure.com/en-US/docs/guide/SM57',-56,294),
   microphone('at2020','Audio-Technica AT2020','https://docs.audio-technica.com/eu/at2020_english.pdf',-37,392,true),
-  laptop, genericPhones, utility, guitar, crown, jbl, hs8, prod2, drums
+  microphone('sm7b','Shure SM7B','https://pubs.shure.com/view/guide/SM7B/en-US.pdf#page=10',-59,260),
+  microphone('beta52a','Shure Beta 52A','https://pubs.shure.com/view/guide/BETA52A/en-US.pdf#page=5',-64,82),
+  microphone('km184','Neumann KM 184','https://www.neumann.com/en-li/products/microphones/km-184-series-180/',20*Math.log10(.015),523,true),
+  laptop, genericPhones, utility, guitar, crown, jbl, hs8,
+  ...[5,7].map(n=>({...hs8,id:'hs'+n,name:'Yamaha HS'+n,url:'https://data.yamaha.com/files/download/other_assets/4/793644/VHM5490_HS8I_En_OM_D0_views.pdf'})),
+  prod2, prodi, ha400, drums
 ];
 export const byId = Object.fromEntries(devices.map(d=>[d.id,d]));
 export const parameters = model => Object.fromEntries(model.controls.map(c=>[c.id,c.value]));

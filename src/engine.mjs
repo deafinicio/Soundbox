@@ -64,10 +64,11 @@ function classify(a,b,cable) {
 }
 
 export function solve(nodes,wires) {
-  const ports=new Map(), edges=[], wireResults=[], seeds=[], power=new Map(), meter=new Map(), monitors=new Map();
+  const ports=new Map(), edges=[], wireResults=[], seeds=[], power=new Map(), connected=new Map(), meter=new Map(), monitors=new Map();
   const add=(from,to,gain,label,meta={})=>edges.push({from,to,gain,label,...meta});
   for(const node of nodes) {
     power.set(node.id,new Set());
+    connected.set(node.id,new Set());
     for(const port of byId[node.model].ports) ports.set(key(node.id,port.id),{node,port});
   }
   for(const wire of wires) {
@@ -81,6 +82,9 @@ export function solve(nodes,wires) {
         add(key(unit.id,'capture:'+n),key(host.id,'record:'+n),1,'USB Record '+n,{wire:wire.id,ports:[key(unit.id,'usb'),key(host.id,'usb')]});
       }
     }
+    for(const endpoint of [a,b]){
+      if(result.code!=='incompatible'&&endpoint)connected.get(endpoint.node.id).add(endpoint.port.id);
+    }
     if (result.source) {
       const {source,target,phantom}=result;
       const from=key(source.node.id,source.port.id),to=key(target.node.id,target.port.id);
@@ -92,7 +96,7 @@ export function solve(nodes,wires) {
   }
   for(const node of nodes) {
     const model=byId[node.model];
-    for(const e of model.routes(node.values,power.get(node.id))) {
+    for(const e of model.routes(node.values,power.get(node.id),connected.get(node.id))) {
       const endpoint=model.ports.find(p=>p.id===e.to);
       const powered=endpoint?.phantom!=='required'||power.get(node.id).has(e.to);
       add(key(node.id,e.from),key(node.id,e.to),powered?e.gain:0,e.label,{node:node.id});

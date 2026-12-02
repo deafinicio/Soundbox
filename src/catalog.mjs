@@ -37,11 +37,9 @@ const groups = {
     ['Marshall 1960A','https://www.marshall.com/'],
     ['dBTechnologies Opera 12','https://www.dbtechnologies.com/'],
     ['ADAM Audio A7V','https://www.adam-audio.com/en/a-series/a7v/'],
-    ['Behringer HA400','https://www.behringer.com/en/search?query=HA400'],
     ['Behringer Powerplay P2','https://www.behringer.com/en/search?query=POWERPLAY%20P2']
   ],
   'DI та комутація':[
-    ['Radial ProDI','https://www.radialeng.com/wp-content/uploads/2025/03/ProDI-ProD2-Manual-WEB-02-2025.pdf'],
     ['Radial J48','https://www.radialeng.com/product/j48'],
     ['Radial ProRMP','https://www.radialeng.com/product/prormp'],
     ['ART S8','https://artproaudio.com/'],
@@ -57,11 +55,8 @@ const groups = {
     ['Strymon Iridium','https://www.strymon.net/support/iridium/']
   ],
   'Мікрофони':[
-    ['Shure SM7B','https://www.shure.com/en-US/docs/guide/SM7B'],
-    ['Shure Beta 52A','https://www.shure.com/en-US/docs/guide/BETA52A'],
     ['AKG D112 MKII','https://www.akg.com/Microphones/Dynamic%20Microphones/D112MkII.html'],
     ['RØDE NT1 5th Generation','https://rode.com/en/microphones/studio-condenser/nt1-5th-generation'],
-    ['Neumann KM 184','https://www.neumann.com/en-en/products/microphones/km-184'],
     ['Royer R-121','https://royerlabs.com/r-121/'],
     ['dbx RTA-M','https://dbxpro.com/en-US/products/rta-m'],
     ['Sennheiser e 906','https://www.sennheiser.com/en-us/catalog/products/microphones/e-906/e-906-500202']

@@ -1,5 +1,6 @@
 import {byId,devices} from './devices.mjs';
 import {boardRoutes,renderBoardRoutes} from './xray.mjs';
+import {devicePanel} from './panels.mjs';
 import {cableMeter} from './meter.mjs';
 import {catalog} from './catalog.mjs';
 import {cables,instance,key,solve,sourceEnabled} from './engine.mjs';
@@ -54,23 +55,43 @@ function inventory(){
 }
 const portMarkup = (node,p) => `<button class="port ${p.format.startsWith('XLR')?'xlr':''}" data-port="${key(node.id,p.id)}" title="${esc(p.label+' · '+p.format+' · '+p.signal)}" aria-label="${esc(byId[node.model].name+' · '+p.label)}"><i aria-hidden="true"></i><span>${esc(p.label)}<small>${esc(p.format)}</small></span></button>`;
 
-function ctrlMarkup(node,c){
+function ctrlMarkup(node,c,strip=false){
   const v=node.values[c.id], label=esc(c.label);
-  if(c.options)return `<label class="ctl">${label}<select data-ctrl="${c.id}">${c.options.map(o=>`<option${v===o?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
-  if(typeof v==='boolean') return `<button class="ctl switch" data-ctrl="${c.id}" aria-pressed="${v}"><i></i>${label}</button>`;
+  const short=strip?label.replace(/^(?:CH \d+|MIC \d+) · /,'').replace(/^(GAIN|PAD|INST|LEVEL) \d+$/,'$1'):label;
+  if(c.fader)return `<label class="ctl fader">${short}<input type="range" min="${c.min}" max="${c.max}" value="${v}" data-ctrl="${c.id}" aria-label="${label}"><output>${v} ${c.unit}</output></label>`;
+  if(c.options)return `<label class="ctl">${short}<select data-ctrl="${c.id}" aria-label="${label}">${c.options.map(o=>`<option${v===o?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+  if(typeof v==='boolean') return `<button class="ctl switch" data-ctrl="${c.id}" aria-pressed="${v}" aria-label="${label}"><i></i>${short}</button>`;
   const degrees=(v-c.min)/(c.max-c.min)*270-135;
-  return `<label class="ctl rotary">${label}<span class="dial" style="--turn:${degrees}deg"><i></i><input type="range" min="${c.min}" max="${c.max}" value="${v}" data-ctrl="${c.id}" aria-label="${label}"></span><output>${v} ${c.unit}</output></label>`;
+  return `<label class="ctl rotary">${short}<span class="dial" style="--turn:${degrees}deg"><i></i><input type="range" min="${c.min}" max="${c.max}" value="${v}" data-ctrl="${c.id}" aria-label="${label}"></span><output>${v} ${c.unit}</output></label>`;
+}
+function panelMarkup(node,model,panel){
+  const {strips,sections,inputFirst}=panel;
+  const ports=new Map(model.ports.map(p=>[p.id,p]));
+  const controls=new Map(model.controls.map(c=>[c.id,c]));
+  const group=(item,vertical)=>{
+    const sockets=item.ports.map(id=>portMarkup(node,ports.get(id))).join('');
+    const settings=item.controls.map(id=>ctrlMarkup(node,controls.get(id),vertical)).join('');
+    return `<section class="panel-group ${vertical?'channel-strip':''}" data-panel="${item.id}" aria-label="${item.title}">
+      <h3>${item.title}</h3>
+      ${sockets?`<div class="ports">${sockets}</div>`:''}
+      ${settings?`<div class="controls" style="--settings:${Math.min(4,item.controls.length)}">${settings}</div>`:''}
+    </section>`;
+  };
+  const rows=sections?.map(item=>group(item,false)).join('')??'';
+  const bank=strips?`<div class="channel-bank" style="--channels:${strips.length}">${strips.map(item=>group(item,true)).join('')}</div>`:'';
+  const blocks=rows?`<div class="panel-sections">${rows}</div>`:'';
+  return inputFirst?blocks+bank:bank+blocks;
 }
 function renderNodes(){
   portEls.clear();nodeEls.clear();
   nodeLayer.innerHTML=state.nodes.map(node=>{
     const d=byId[node.model];
-    return `<article class="node ${d.kind}" data-node="${node.id}" style="left:${node.x}px;top:${node.y}px">
+    const panel=devicePanel(d);
+    return `<article class="node ${d.kind}" data-node="${node.id}" data-panel-count="${panel.strips?.length??0}" style="left:${node.x}px;top:${node.y}px">
       <header class="grip"><span class="screw"></span><div><small>${esc(d.category)}</small><strong>${esc(d.name)}</strong></div><button data-inspect="${node.id}" aria-label="Деталі · ${esc(d.name)}" title="Показати рівні та опис приладу" aria-controls="detail">Деталі</button></header>
       <div class="hardware ${d.kind==='mic'||d.kind==='speaker'?'mesh':''}"><div class="face"><i></i><span>${d.kind==='mic'?'CAPSULE':d.kind==='speaker'?'MONITOR':'SIGNAL'}</span></div>
-      <div class="ports">${d.ports.map(p=>portMarkup(node,p)).join('')}</div></div>
+      ${panelMarkup(node,d,panel)}</div>
       ${d.sources?.length?`<div class="source-controls"><button class="source-toggle" data-source="${node.id}" aria-pressed="${sourceEnabled(node)}" aria-label="Тестовий сигнал · ${esc(d.name)}"><i></i>Тестовий сигнал <span>${sourceEnabled(node)?'УВІМК.':'ВИМК.'}</span></button></div>`:''}
-      ${d.controls.length?`<div class="controls">${d.controls.map(c=>ctrlMarkup(node,c)).join('')}</div>`:''}
       <section class="node-xray" aria-label="Внутрішній тракт"></section>
       <div class="node-base"><span class="screw"></span><span class="lamp"></span><span class="screw"></span></div>
     </article>`;
@@ -253,9 +274,35 @@ function update(rebuild=false){
 function change(fn,rebuild=true){remember();fn();update(rebuild);}
 function addDevice(model){
   if(!byId[model])return;
-  const x=Math.round(viewport.scrollLeft/zoom+50+(state.nodes.length%3)*105);
-  const y=Math.round(viewport.scrollTop/zoom+45+Math.min(state.nodes.length,5)*45);
-  change(()=>{selected=unique();selectedWire=null;state.nodes.push(instance(selected,model,x,y,false));});
+  change(()=>{
+    selected=unique();
+    selectedWire=null;
+    const x=Math.round(viewport.scrollLeft/zoom)+28;
+    const y=Math.round(viewport.scrollTop/zoom)+25;
+    const node=instance(selected,model,x,y,false);
+    state.nodes.push(node);
+    renderNodes();
+    const el=nodeEls.get(node.id);
+    const occupied=[...nodeEls.values()].filter(other=>other!==el).map(other=>({
+      left:other.offsetLeft,top:other.offsetTop,right:other.offsetLeft+other.offsetWidth,bottom:other.offsetTop+other.offsetHeight
+    }));
+    const gap=18;
+    const xs=[x,...occupied.map(rect=>rect.right+gap).filter(left=>left>x)].sort((a,b)=>a-b);
+    const ys=[y,...occupied.map(rect=>rect.bottom+gap).filter(top=>top>y)].sort((a,b)=>a-b);
+    const limit=Math.max(x+el.offsetWidth,(viewport.scrollLeft+viewport.clientWidth)/zoom);
+    for(const top of ys){
+      const fit=xs.find(left=>left+el.offsetWidth<=limit&&!occupied.some(rect=>
+        left<rect.right+gap&&left+el.offsetWidth+gap>rect.left&&top<rect.bottom+gap&&top+el.offsetHeight+gap>rect.top
+      ));
+      if(fit===undefined)continue;
+      node.x=fit;
+      node.y=top;
+      break;
+    }
+    el.style.left=node.x+'px';
+    resizeBoard();
+    viewport.scrollTop=Math.max(viewport.scrollTop,el.offsetTop*zoom-30);
+  },false);
   status(byId[model].name+' додано.'+(byId[model].sources?.length?' Увімкни тестовий сигнал на модулі.':''));
 }
 function chooseCable(a,b){
@@ -389,7 +436,7 @@ function applyControl(el){
     node.values[id]=el.value;
   }else{
     const v=Number(el.value);node.values[id]=v;
-    el.parentElement.style.setProperty('--turn',((v-c.min)/(c.max-c.min)*270-135)+'deg');
+    if(!c.fader)el.parentElement.style.setProperty('--turn',((v-c.min)/(c.max-c.min)*270-135)+'deg');
     el.closest('label').querySelector('output').textContent=v+' '+c.unit;
   }
   update();

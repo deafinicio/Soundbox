@@ -139,8 +139,6 @@ h1,h2,h3{margin:0}
 }
 
 .node.console{width:390px}
-.console .ports,.console .controls{grid-template-columns:repeat(6,minmax(0,1fr))}
-.console .controls{max-height:238px;overflow:auto}
 .node.amp .face{border-radius:2px;background:#201812;color:#ffb86c}
 .node.di .face{background:#2c2532;color:#dac0e9}
 .node.computer .face{background:#14252b;color:#a8e3ec}
@@ -222,3 +220,28 @@ h1,h2,h3{margin:0}
 .cable-flow .flow-track{stroke:var(--signal-color);opacity:var(--signal-opacity);filter:drop-shadow(0 0 var(--signal-glow) var(--signal-color))}
 .cable-flow .flow-arrow{stroke:var(--signal-color);opacity:var(--signal-opacity)}
 .inspector .cable-reading{color:var(--signal-color,var(--muted))}
+
+
+.node.console{width:666px}
+.node.console[data-panel-count="5"]{width:485px}
+.node.interface{width:380px}
+.node.di[data-panel-count="4"]{width:318px}
+.panel-sections{display:grid;gap:7px}
+.channel-bank+.panel-sections,.panel-sections+.channel-bank{margin-top:7px}
+.panel-group{min-width:0;border:1px solid #3a483c;border-radius:6px;background:#1a221c;padding:4px}
+.panel-group h3{margin:0 0 4px;padding:4px 3px;background:#29342b;color:#d0e9c7;border-radius:3px;font:9px var(--mono);letter-spacing:.025em}
+.panel-group .controls{border:0;padding:4px 0 0;background:none;grid-template-columns:repeat(var(--settings),minmax(0,1fr))}
+.panel-group .ports+.controls{margin-top:4px;border-top:1px solid #354237}
+.channel-bank{display:grid;grid-template-columns:repeat(var(--channels),minmax(0,1fr));gap:4px}
+.channel-strip{display:flex;flex-direction:column;align-items:stretch}
+.channel-strip h3{text-align:center;background:#343f31;color:#e1edd5}
+.channel-strip[data-panel=master] h3{background:#4a4030;color:#f5dfb4}
+.channel-strip .ports,.interface .channel-strip .ports{grid-template-columns:minmax(0,1fr);gap:3px}
+.channel-strip .controls,.interface .channel-strip .controls{display:flex;flex:1;flex-direction:column;overflow:visible;gap:4px}
+.channel-strip .ctl{width:100%}
+.channel-strip .ports .port{min-height:27px}
+.console .channel-strip .ctl{min-height:33px}
+.channel-strip .fader{margin-top:auto;min-height:97px!important;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
+.fader input[type=range]{writing-mode:vertical-lr;direction:rtl;width:22px;height:64px;margin:2px 0;accent-color:var(--green);cursor:ns-resize}
+.interface .panel-sections .controls{grid-template-columns:repeat(4,minmax(0,1fr))}
+.interface .panel-sections [data-panel=main] .controls{grid-template-columns:repeat(2,minmax(0,1fr))}

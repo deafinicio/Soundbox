@@ -114,3 +114,33 @@ test('USB cable level is the strongest channel, with no sum across channels or d
   near(result.wires[0].level,result.level('unit/play:1'));
   assert.equal(result.wires[0].level,.24);
 });
+
+test('MG06 changes mono routing and normalizes stereo L only while R is unplugged',()=>{
+  const mixer=create('mix','mg06',{mono:false});
+  const mic=create('mic','sm58');
+  const a=create('a','guitar');
+  const b=create('b','guitar');
+  const micCable=wire('mic/xlr','mix/mic1');
+  let state=solve([mic,mixer],[micCable]);
+  assert.ok(state.level('mix/main1')>0);
+  assert.equal(state.level('mix/main2'),0);
+  mixer.values.mono=true;
+  state=solve([mic,mixer],[micCable]);
+  near(state.level('mix/main1'),state.level('mix/main2'));
+
+  const left=wire('a/out','mix/line3','ts');
+  const right=wire('b/out','mix/line4','ts');
+  b.sourceOn=false;
+  state=solve([a,b,mixer],[left]);
+  assert.ok(state.level('mix/main2')>0);
+  state=solve([a,b,mixer],[left,right]);
+  assert.equal(state.level('mix/main2'),0);
+});
+
+test('HA400 volume is independent on each headphone output',()=>{
+  const tone=create('tone','tone'), amp=create('amp','ha400',{level1:0,level2:100});
+  const r=solve([tone,amp],[wire('tone/out','amp/in','trs')]);
+  assert.equal(r.level('amp/out1'),0);
+  near(r.level('amp/out2'),r.level('tone/out'));
+  assert.ok(r.level('amp/out3')>0);
+});
