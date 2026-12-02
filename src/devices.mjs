@@ -101,8 +101,8 @@ const atem = {
 const utility = {
   id:'tone', name:'Генератор сигналу',category:'Джерела',kind:'utility',
   notes:'Віртуальний вимірювальний прилад із тестовими тонами.',
-  ports:[output('out','LINE OUT','TRS','line')], controls:[knob('level','LEVEL',-60,6,-12),toggle('on','TONE',true)],
-  sources:[{at:'osc',frequency:1000,level:1,enabled:'on'}],
+  ports:[output('out','LINE OUT','TRS','line')], controls:[knob('level','LEVEL',-60,6,-12)],
+  sources:[{at:'osc',frequency:1000,level:1}],
   routes:v=>[route('osc','out','Генератор → LINE OUT',db(v.level))]
 };
 

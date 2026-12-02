@@ -10,7 +10,7 @@
 <body>
   <header class="top">
     <div class="brand"><span class="mark" aria-hidden="true">▥</span><div><strong>soundbox<span>.</span></strong><small>ЛАБОРАТОРІЯ СИГНАЛУ</small></div></div>
-    <div class="top-actions"><button id="audio" aria-pressed="false">▷ Тестовий звук</button><button id="xray" aria-pressed="false">◉ Рентген</button></div>
+    <div class="top-actions"><button id="audio" aria-pressed="false">▷ Прослуховування</button><button id="xray" aria-pressed="false">◉ Рентген</button></div>
   </header>
   <main class="layout">
     <aside class="inventory" aria-label="Обладнання">
@@ -22,7 +22,7 @@
     <section class="work" aria-label="Комутаційне полотно">
       <div class="toolbar">
         <label>Кабель <select id="cable"></select></label>
-        <div class="tools"><button id="zoom-out" title="Зменшити" aria-label="Зменшити">−</button><output id="zoom-value">100%</output><button id="zoom-in" title="Збільшити" aria-label="Збільшити">+</button><button id="back" title="Скасувати останню дію" aria-label="Скасувати останню дію">↶</button><button id="reset">Очистити</button></div>
+        <div class="tools"><button id="disconnect" disabled>Від’єднати кабель</button><button id="zoom-out" title="Зменшити" aria-label="Зменшити">−</button><output id="zoom-value">100%</output><button id="zoom-in" title="Збільшити" aria-label="Збільшити">+</button><button id="back" title="Скасувати останню дію" aria-label="Скасувати останню дію">↶</button><button id="reset">Очистити</button></div>
       </div>
       <div class="viewport" id="viewport">
         <div id="canvas-size"><div id="board">
@@ -30,10 +30,11 @@
           <div id="nodes"></div>
         </div></div>
       </div>
-      <div class="foot"><span id="status" role="status">Потягни кабель від одного гнізда до іншого.</span><span id="counts"></span></div>
+      <div class="foot"><span id="status" role="status">З’єднай два гнізда. Натисни на кабель, щоб вибрати його.</span><span id="counts"></span></div>
     </section>
     <aside class="inspector" aria-label="Інспектор сигналу">
       <h2>Інспектор</h2><div id="detail"></div>
+      <h2>Підключені кабелі</h2><div id="connections"></div>
       <h2>Діагностика</h2><div id="diagnostics"></div>
     </aside>
   </main>

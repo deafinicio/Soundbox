@@ -18,7 +18,8 @@ export const cables = {
 };
 const analog = new Set(['mic','line','instrument','phones','speaker']);
 export const key = (node, port) => node + '/' + port;
-export const instance = (id, model, x, y) => ({id,model,x,y,values:parameters(byId[model])});
+export const instance = (id, model, x, y, sourceOn = true) => ({id,model,x,y,sourceOn,values:parameters(byId[model])});
+export const sourceEnabled = node => node.sourceOn ?? (node.model === 'tone' ? node.values.on ?? true : true);
 const strength = (map=new Map()) => [...map.values()].reduce((a,b)=>a+Math.abs(b),0);
 const resultText = {
   incompatible:'Штекер не підходить до гнізда.',
@@ -99,7 +100,7 @@ export function solve(nodes,wires) {
       add(key(node.id,e.from),key(node.id,e.to),powered?e.gain:0,e.label,{node:node.id});
     }
     for(const s of model.sources??[]) {
-      if (!s.enabled||node.values[s.enabled]) seeds.push({...s,id:key(node.id,s.at),at:key(node.id,s.at)});
+      if (sourceEnabled(node)&&(!s.enabled||node.values[s.enabled])) seeds.push({...s,id:key(node.id,s.at),at:key(node.id,s.at)});
     }
     if(model.listen) monitors.set(node.id,key(node.id,model.listen));
   }

@@ -52,8 +52,8 @@ h1,h2,h3{margin:0}
 
 #board{position:relative;background:radial-gradient(circle at center,#323a33 1px,transparent 1.4px) 0 0/20px 20px,radial-gradient(ellipse at 30% 15%,#242c24,#111613 70%);isolation:isolate}
 #nodes,#wires{position:absolute;inset:0;width:100%;height:100%}
-#nodes{z-index:1;pointer-events:none}
-#wires{z-index:2;pointer-events:none;overflow:visible}
+#nodes{z-index:2;pointer-events:none}
+#wires{z-index:1;pointer-events:none;overflow:visible}
 .wire .outline{fill:none;stroke:#080a09;stroke-width:8;opacity:.92}
 .wire .line,.preview{fill:none;stroke:var(--wire,var(--green));stroke-width:4;stroke-linecap:round}
 .wire.idle .line{opacity:.67}
@@ -179,3 +179,23 @@ details summary{cursor:pointer;font-size:11px;margin-top:8px;color:var(--muted)}
 #xray-dialog header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
 #xray-dialog h2{font-size:17px}
 #xray-dialog .xray-map{max-height:68vh}
+
+.group{margin-top:7px}
+.group summary{display:flex;align-items:center;gap:8px;list-style:none;margin:0;padding:9px 7px;background:#222923;border:1px solid #39443a;border-radius:6px;color:var(--paper);font-size:12px}
+.group summary::-webkit-details-marker{display:none}
+.group summary::before{content:'▸';color:var(--green)}
+.group[open] summary::before{content:'▾'}
+.group summary small{margin-left:auto;font:10px var(--mono);color:var(--green)}
+.group > div{padding:5px 0 0 8px}
+.group summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.source-controls{padding:5px 9px;background:#171d18}
+.source-toggle{display:flex;align-items:center;gap:7px;width:100%;padding:6px 7px;text-align:left;font:11px var(--mono)}
+.source-toggle i{width:7px;height:7px;border-radius:50%;background:#59685b}
+.source-toggle[aria-pressed=true] i{background:var(--green);box-shadow:0 0 7px #c3ed9b99}
+.source-toggle span{margin-left:auto;font-size:9px}
+.connection{display:grid;grid-template-columns:minmax(0,1fr) 32px;gap:4px;margin:5px 0}
+.connection button{font-size:11px;text-align:left;overflow-wrap:anywhere}
+.connection .unlink{padding:4px;text-align:center;font-size:18px;color:#ffb9ac}
+#disconnect{color:#ffb9ac}
+#disconnect:disabled{color:var(--muted);opacity:.58;cursor:default}
+@media(max-width:620px){.toolbar{flex-wrap:wrap}}

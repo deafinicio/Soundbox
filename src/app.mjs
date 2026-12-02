@@ -1,7 +1,7 @@
 import {byId,devices} from './devices.mjs';
 import {renderXray} from './xray.mjs';
 import {catalog} from './catalog.mjs';
-import {cables,instance,key,solve} from './engine.mjs';
+import {cables,instance,key,solve,sourceEnabled} from './engine.mjs';
 
 const $ = id => document.getElementById(id);
 const board=$('board'), wireSvg=$('wires'), viewport=$('viewport'), nodeLayer=$('nodes');
@@ -21,6 +21,11 @@ let state=load(), resolved, selected=state.nodes.some(n=>n.id==='interface')?'in
 let xray=false, catalogMode=false, origin=null, gesture=null, preview=null, selectedWire=null, context=null, master=null;
 let zoom=window.innerWidth>=1000&&window.innerWidth<1550 ? .85 : 1;
 const undo=[], voices=new Map(), portEls=new Map(), nodeEls=new Map();
+const openGroups=new Set();
+const catalogCategory={
+  'Джерела':'Джерела та інструменти','Інструменти':'Джерела та інструменти','Інструменти й DJ':'Джерела та інструменти',
+  'Акустика':'Підсилювачі та акустика','Підсилювачі':'Підсилювачі та акустика','Моніторинг':'Підсилювачі та акустика'
+};
 const esc = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const unique=()=>crypto.randomUUID?.()??String(Date.now())+Math.random().toString(36).slice(2);
 const status=text=>$('status').textContent=text;
@@ -31,11 +36,20 @@ $('cable').innerHTML=option('auto','Автовибір')+Object.entries(cables).
 
 function inventory(){
   const query=$('search').value.trim().toLowerCase();
-  const entries=(catalogMode?[...devices,...catalog]:devices).filter(d=>(d.name+' '+d.category).toLowerCase().includes(query));
-  const groups = Map.groupBy ? Map.groupBy(entries,d=>d.category) : entries.reduce((m,d)=>m.set(d.category,[...(m.get(d.category)??[]),d]),new Map());
-  $('devices').innerHTML=[...groups].map(([group,items])=>`<section class="group"><h3>${esc(group)}</h3>${items.map(d=>d.id&&byId[d.id]
-    ? `<button class="device" data-add="${d.id}"><span>${esc(d.name)}</span><b aria-hidden="true">+</b></button>`
-    : `<a class="device indexed" href="${esc(d.url)}" target="_blank" rel="noopener"><span>${esc(d.name)}<small>Джерело виробника</small></span><b aria-hidden="true">↗</b></a>`).join('')}</section>`).join('')||'<p>Приладів не знайдено.</p>';
+  const groups=new Map();
+  for(const device of catalogMode?[...devices,...catalog]:devices){
+    const group=catalogCategory[device.category]??device.category;
+    if(![device.name,device.category,group].join(' ').toLowerCase().includes(query))continue;
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push(device);
+  }
+  $('devices').innerHTML=[...groups].sort(([a],[b])=>a.localeCompare(b,'uk')).map(([group,items])=>
+    `<details class="group" data-group="${esc(group)}"${query||openGroups.has(group)?' open':''}>
+      <summary aria-label="${esc(group)}"><span>${esc(group)}</span><small>${items.length}</small></summary>
+      <div>${items.map(d=>d.id&&byId[d.id]
+        ? `<button class="device" data-add="${d.id}"><span>${esc(d.name)}</span><b aria-hidden="true">+</b></button>`
+        : `<a class="device indexed" href="${esc(d.url)}" target="_blank" rel="noopener"><span>${esc(d.name)}<small>Джерело виробника</small></span><b aria-hidden="true">↗</b></a>`).join('')}</div>
+    </details>`).join('')||'<p>Приладів не знайдено.</p>';
 }
 const portMarkup = (node,p) => `<button class="port ${p.format.startsWith('XLR')?'xlr':''}" data-port="${key(node.id,p.id)}" title="${esc(p.label+' · '+p.format+' · '+p.signal)}" aria-label="${esc(byId[node.model].name+' · '+p.label)}"><i aria-hidden="true"></i><span>${esc(p.label)}<small>${esc(p.format)}</small></span></button>`;
 
@@ -54,6 +68,7 @@ function renderNodes(){
       <header class="grip"><span class="screw"></span><div><small>${esc(d.category)}</small><strong>${esc(d.name)}</strong></div><button data-inspect="${node.id}" aria-label="Інспектор приладу" title="Інспектор приладу">◉</button></header>
       <div class="hardware ${d.kind==='mic'||d.kind==='speaker'?'mesh':''}"><div class="face"><i></i><span>${d.kind==='mic'?'CAPSULE':d.kind==='speaker'?'MONITOR':'SIGNAL'}</span></div>
       <div class="ports">${d.ports.map(p=>portMarkup(node,p)).join('')}</div></div>
+      ${d.sources?.length?`<div class="source-controls"><button class="source-toggle" data-source="${node.id}" aria-pressed="${sourceEnabled(node)}" aria-label="Тестовий сигнал · ${esc(d.name)}"><i></i>Тестовий сигнал <span>${sourceEnabled(node)?'УВІМК.':'ВИМК.'}</span></button></div>`:''}
       ${d.controls.length?`<div class="controls">${d.controls.map(c=>ctrlMarkup(node,c)).join('')}</div>`:''}
       <div class="node-base"><span class="screw"></span><span class="lamp"></span><span class="screw"></span></div>
     </article>`;
@@ -103,10 +118,25 @@ function draw(){
   }).join('');
   const a=origin&&jack(origin);
   wireSvg.innerHTML=lines+(a&&preview?`<path class="preview" d="${curve(a,preview)}"/>`:'');
+  $('disconnect').disabled=!selectedWire;
   $('counts').textContent=`${state.nodes.length} приладів · ${state.wires.length} кабелів`;
 }
 const levelText=n=>n>0?`${(20*Math.log10(n)).toFixed(1)} дБ відн.`:'Тиша';
+function portLabel(id){
+  const match=resolved.ports.get(id);
+  return match?byId[match.node.model].name+' · '+match.port.label:id;
+}
+function showConnections(){
+  const panel=$('connections');
+  const focus=panel.contains(document.activeElement)?document.activeElement.dataset.selectCable:null;
+  panel.innerHTML=resolved.wires.map(w=>{
+    const path=esc(portLabel(w.a)+' ↔ '+portLabel(w.b));
+    return `<div class="connection"><button data-select-cable="${w.id}" aria-pressed="${w.id===selectedWire}" title="${path}">${path}</button><button class="unlink" data-unlink="${w.id}" aria-label="Від’єднати кабель: ${path}" title="Від’єднати кабель">×</button></div>`;
+  }).join('')||'<p>Кабелів немає.</p>';
+  if(focus)[...panel.querySelectorAll('[data-select-cable]')].find(button=>button.dataset.selectCable===focus)?.focus({preventScroll:true});
+}
 function inspector(){
+  showConnections();
   const expanded=$('detail').querySelector('details')?.open;
   const scroll=$('detail').querySelector('.xray-map');
   const x=scroll?.scrollLeft??0,y=scroll?.scrollTop??0;
@@ -114,7 +144,6 @@ function inspector(){
   const n=state.nodes.find(n=>n.id===selected),d=n&&byId[n.model];
   if(selectedConnection){
     const w=selectedConnection;
-    const portLabel=id=>{const p=resolved.ports.get(id);return p?byId[p.node.model].name+' · '+p.port.label:id;};
     $('detail').innerHTML=`<b>${esc(cables[w.type].label)}</b><p>${esc(portLabel(w.a))}<br>↔ ${esc(portLabel(w.b))}</p><p>${esc(w.description??levelText(w.level))}</p><button id="remove-wire">Від’єднати кабель</button>`;
   }else if(d){
     const incoming=resolved.edges.filter(e=>e.node===n.id);
@@ -142,8 +171,8 @@ function addDevice(model){
   if(!byId[model])return;
   const x=Math.round(viewport.scrollLeft/zoom+50+(state.nodes.length%3)*105);
   const y=Math.round(viewport.scrollTop/zoom+45+Math.min(state.nodes.length,5)*45);
-  change(()=>{selected=unique();selectedWire=null;state.nodes.push(instance(selected,model,x,y));});
-  status(byId[model].name+' додано.');
+  change(()=>{selected=unique();selectedWire=null;state.nodes.push(instance(selected,model,x,y,false));});
+  status(byId[model].name+' додано.'+(byId[model].sources?.length?' Увімкни тестовий сигнал на модулі.':''));
 }
 function chooseCable(a,b){
   const manually=$('cable').value;
@@ -190,11 +219,11 @@ function updateAudio(){
 $('audio').addEventListener('click',async()=>{
   if(context){
     const closing=context;context=null;voices.clear();await closing.close();
-    $('audio').setAttribute('aria-pressed','false');status('Тестовий звук вимкнено.');return;
+    $('audio').setAttribute('aria-pressed','false');status('Прослуховування вимкнено. Сигнали на полотні продовжують надходити.');return;
   }
   try{
     context=new AudioContext();master=context.createGain();master.gain.value=.35;master.connect(context.destination);await context.resume();
-    $('audio').setAttribute('aria-pressed','true');updateAudio();status('Тестові тони відтворюються на змодельованих виходах прослуховування.');
+    $('audio').setAttribute('aria-pressed','true');updateAudio();status('Прослуховування увімкнено. Подай сигнал на навушники, колонку або ATEM.');
   }catch{context=null;voices.clear();status('Браузер не зміг увімкнути тестовий звук.');}
 });
 for(const [id,offset] of [['zoom-in',.1],['zoom-out',-.1]]) $(id).onclick=()=>{
@@ -204,6 +233,12 @@ $('search').addEventListener('input',inventory);
 for(const [id,mode] of [['ready',false],['catalog',true]])$(id).onclick=()=>{
   catalogMode=mode;$('ready').setAttribute('aria-pressed',!mode);$('catalog').setAttribute('aria-pressed',mode);inventory();
 };
+$('devices').addEventListener('click',e=>{
+  const group=e.target.closest('summary')?.parentElement;
+  if(!group||$('search').value.trim())return;
+  if(group.open)openGroups.delete(group.dataset.group);
+  else openGroups.add(group.dataset.group);
+});
 $('devices').onclick=e=>{const button=e.target.closest('[data-add]');if(button)addDevice(button.dataset.add);};
 $('xray').onclick=()=>{xray=!xray;selectedWire=null;$('xray').setAttribute('aria-pressed',xray);draw();inspector();};
 $('back').onclick=()=>{
@@ -221,16 +256,35 @@ $('detail').onclick=e=>{
     $('xray-full').replaceChildren(...(graph?[graph.cloneNode(true)]:[]));
     $('xray-dialog').showModal();
   }
-  if(e.target.id==='remove-wire'){
-    change(()=>{state.wires=state.wires.filter(w=>w.id!==selectedWire);selectedWire=null;},false);status('Кабель від’єднано.');
-  }
+  if(e.target.id==='remove-wire')disconnect(selectedWire);
   if(e.target.id==='remove-node'){
     change(()=>{state.nodes=state.nodes.filter(n=>n.id!==selected);state.wires=state.wires.filter(w=>![w.a,w.b].some(p=>p.startsWith(selected+'/')));selected=null;});
     status('Прилад прибрано.');
   }
 };
-$('diagnostics').onclick=e=>{const id=e.target.closest('[data-diag]')?.dataset.diag;if(id){selectedWire=id;draw();inspector();}};
-wireSvg.onclick=e=>{const id=e.target.dataset.wire;if(id){selectedWire=id;draw();inspector();}};
+function selectCable(id){
+  selectedWire=id;
+  draw();
+  inspector();
+  status('Кабель вибрано. Натисни «Від’єднати кабель» або Delete.');
+}
+function disconnect(id){
+  if(!id||!state.wires.some(w=>w.id===id))return;
+  change(()=>{
+    state.wires=state.wires.filter(w=>w.id!==id);
+    if(selectedWire===id)selectedWire=null;
+  },false);
+  status('Кабель від’єднано. ↶ повертає останню дію.');
+}
+$('disconnect').onclick=()=>disconnect(selectedWire);
+$('connections').onclick=e=>{
+  const unlink=e.target.closest('[data-unlink]');
+  const pick=e.target.closest('[data-select-cable]');
+  if(unlink)disconnect(unlink.dataset.unlink);
+  if(pick)selectCable(pick.dataset.selectCable);
+};
+$('diagnostics').onclick=e=>{const id=e.target.closest('[data-diag]')?.dataset.diag;if(id)selectCable(id);};
+wireSvg.onclick=e=>{const id=e.target.dataset.wire;if(id)selectCable(id);};
 function applyControl(el){
   const node=state.nodes.find(n=>n.id===el.closest('[data-node]').dataset.node);
   const id=el.dataset.ctrl,c=byId[node.model].controls.find(c=>c.id===id);
@@ -247,6 +301,17 @@ function applyControl(el){
   update();
 }
 nodeLayer.onclick=e=>{
+  const source=e.target.closest('[data-source]');
+  if(source){
+    const node=state.nodes.find(n=>n.id===source.dataset.source);
+    remember();
+    node.sourceOn=!sourceEnabled(node);
+    source.setAttribute('aria-pressed',node.sourceOn);
+    source.querySelector('span').textContent=node.sourceOn?'УВІМК.':'ВИМК.';
+    update();
+    status(byId[node.model].name+' · тестовий сигнал '+(node.sourceOn?'увімкнено.':'вимкнено.'));
+    return;
+  }
   const control=e.target.closest('button[data-ctrl]');
   if(control){remember();applyControl(control);return;}
   const inspect=e.target.closest('[data-inspect]');
@@ -298,7 +363,15 @@ board.addEventListener('pointerup',e=>{
 });
 board.addEventListener('pointercancel',()=>{gesture=null;origin=null;preview=null;draw();persist();});
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){origin=null;preview=null;draw();}
+  if(e.key==='Escape'){
+    origin=null;preview=null;
+    if(selectedWire){selectedWire=null;inspector();}
+    draw();
+  }
+  if(e.key==='Delete'&&selectedWire&&!$('xray-dialog').open&&!e.target.closest('input,select,textarea,[contenteditable]')){
+    e.preventDefault();
+    disconnect(selectedWire);
+  }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.matches('input,select')){e.preventDefault();$('back').click();}
 });
 window.addEventListener('resize',()=>{resizeBoard();draw();});

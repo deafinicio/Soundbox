@@ -66,3 +66,20 @@ test('speaker output distinguishes incompatible plug, risk, and a valid load',()
   assert.ok(r.level('sp/listen')>0);
   assert.deepEqual(r.wires.map(w=>w.code),['analog','analog','incompatible','danger']);
 });
+
+test('source switches mute only their own seeds and preserve older saved settings',()=>{
+  const mic=create('a','sm58'), other=create('b','sm57'), umc=create('it','umc',{mix:0});
+  const wiring=[wire('a/xlr','it/mic1'),wire('b/xlr','it/mic2')];
+  mic.sourceOn=false;
+  let result=solve([mic,other,umc],wiring);
+  assert.equal(result.level('it/mic1'),0);
+  assert.ok(result.level('it/mic2')>0);
+  mic.sourceOn=true;
+  assert.ok(solve([mic,other,umc],wiring).level('it/mic1')>0);
+
+  const tone=create('tone','tone',{on:false});
+  delete tone.sourceOn;
+  assert.equal(solve([tone],[]).level('tone/out'),0);
+  tone.sourceOn=true;
+  assert.ok(solve([tone],[]).level('tone/out')>0);
+});
