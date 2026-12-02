@@ -1,5 +1,6 @@
 import {byId,devices} from './devices.mjs';
 import {boardRoutes,renderBoardRoutes} from './xray.mjs';
+import {cableMeter} from './meter.mjs';
 import {catalog} from './catalog.mjs';
 import {cables,instance,key,solve,sourceEnabled} from './engine.mjs';
 
@@ -127,13 +128,18 @@ function cableGeometry(a,b,offset=0){
     endAngle:Math.atan2(drop,-pull*direction)*180/Math.PI
   };
 }
+function meterStyle(level){
+  if(!level)return '';
+  const meter=cableMeter(level);
+  return `--signal-color:${meter.color};--signal-glow:${meter.glow}px;--signal-opacity:${meter.opacity};`;
+}
 function cableFlow(w){
   return w.flows.map((flow,i)=>{
     const from=jack(flow.from),to=jack(flow.to);
     if(!from||!to)return '';
     const g=cableGeometry(from,to,w.flows.length>1?(i===0?-10:10):0);
     const arrow='<path d="M-5 -4L2 0L-5 4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
-    return `<g class="cable-flow ${w.id===selectedWire?'picked-flow':''}" data-flow-from="${esc(flow.from)}" data-flow-to="${esc(flow.to)}">
+    return `<g class="cable-flow ${w.id===selectedWire?'picked-flow':''}" style="${meterStyle(flow.level)}" data-flow-from="${esc(flow.from)}" data-flow-to="${esc(flow.to)}">
       <path class="flow-track" d="${g.path}"/>
       <g class="flow-arrow" transform="translate(${g.x} ${g.y}) rotate(${g.angle})">${arrow}</g>
       <g class="flow-arrow moving">${arrow}<animateMotion dur="1.8s" repeatCount="indefinite" rotate="auto" path="${g.path}"/></g>
@@ -175,7 +181,9 @@ function drawCables(){
     const picked=wire.id===selectedWire?'picked':'';
     const color=cables[wire.type].color;
     hits.push(`<path class="hit" pathLength="100" d="${path}" data-wire="${wire.id}"/>`);
-    front.push(`<g class="wire ${wire.state} ${picked}" style="--wire:${color}" data-cable="${wire.id}"><path class="outline" d="${path}"/><path class="line" d="${path}"/></g>`);
+    front.push(`<g class="wire ${wire.state} ${picked}${wire.level>0?' metered':''}" style="--wire:${color};${meterStyle(wire.level)}" data-cable="${wire.id}">
+      <path class="outline" d="${path}"/><path class="line" d="${path}"/>
+    </g>`);
     for(const [port,point,angle] of [[wire.a,a,startAngle],[wire.b,b,endAngle]]){
       plugs.push(`<g class="cable-plug ${wire.state} ${picked}" style="--wire:${color}" data-plug-port="${esc(port)}" transform="translate(${point.x} ${point.y}) rotate(${angle})">
         <circle r="6.2"/><rect x="-1" y="-3.6" width="14" height="7.2" rx="2.5"/><path d="M4 -2.5V2.5 M7 -2.5V2.5"/>
@@ -224,14 +232,14 @@ function inspector(){
   const n=state.nodes.find(n=>n.id===selected),d=n&&byId[n.model];
   if(selectedConnection){
     const w=selectedConnection;
-    $('detail').innerHTML=`<b>${esc(cables[w.type].label)}</b><p>${esc(portLabel(w.a))}<br>↔ ${esc(portLabel(w.b))}</p><p>${esc(w.description??levelText(w.level))}</p><button id="remove-wire">Від’єднати кабель</button>`;
+    $('detail').innerHTML=`<b>${esc(cables[w.type].label)}</b><p>${esc(portLabel(w.a))}<br>↔ ${esc(portLabel(w.b))}</p>${w.description?`<p>${esc(w.description)}</p>`:''}<p class="cable-reading" style="${meterStyle(w.level)}">${levelText(w.level)}${w.level>=1?' · Перевантаження':''}</p><button id="remove-wire">Від’єднати кабель</button>`;
   }else if(d){
     $('detail').innerHTML=`<b>${esc(d.name)}</b><p>${esc(d.notes)}</p>${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">Посібник виробника ↗</a>`:''}
       <p><button id="remove-node">Прибрати прилад</button></p>
       <div class="levels">${d.ports.filter(p=>resolved.level(key(n.id,p.id))>0).map(p=>`<div><span>${esc(p.label)}</span><output>${levelText(resolved.level(key(n.id,p.id)))}</output></div>`).join('')||'На гніздах тиша.'}</div>`;
   }else $('detail').textContent='Вибери прилад або кабель.';
   const findings=resolved.wires.filter(w=>w.description).map(w=>`<button class="finding ${w.state}" data-diag="${w.id}">${esc(w.description)}</button>`);
-  if(resolved.wires.some(w=>w.level>=1))findings.push('<p class="finding warn">Можливе перевантаження в умовній шкалі.</p>');
+  if(resolved.wires.some(w=>w.level>=1))findings.push('<p class="finding warn">Перевантаження сигналу в умовній шкалі симулятора.</p>');
   if(resolved.feedback.length)findings.push('<p class="finding danger">Замкнений сигнальний маршрут. Петля позначена, її повтори заглушені.</p>');
   $('diagnostics').innerHTML=findings.join('')||'<p>Проблем у поточній комутації не виявлено.</p>';
 }

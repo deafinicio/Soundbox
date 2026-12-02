@@ -148,7 +148,8 @@ export function solve(nodes,wires) {
           if(!flows)wireFlows.set(edge.wire,flows=[]);
           const [from,to]=edge.ports;
           const existing=flows.find(flow=>flow.from===from);
-          if(existing)existing.level+=level;
+          // For USB, parallel channels retain separate levels. Show the loudest one.
+          if(existing)existing.level=Math.max(existing.level,level);
           else flows.push({from,to,level});
         }
       }
@@ -163,7 +164,7 @@ export function solve(nodes,wires) {
       const good=['analog','usb','mismatch'].includes(w.code);
       const shorted=w.code==='danger';
       const flows=wireFlows.get(w.id)??[];
-      const level=flows.reduce((sum,flow)=>sum+flow.level,0);
+      const level=Math.max(0,...flows.map(flow=>flow.level));
       return {...w,flows,level,state:shorted?'danger':good?(w.code==='mismatch'||level>=1?'warn':level>0?'signal':'idle'):'error'};
     })
   };

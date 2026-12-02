@@ -211,3 +211,14 @@ h1,h2,h3{margin:0}
 .cable-plug rect{fill:currentColor;stroke:#141613;stroke-width:1.2}
 .cable-plug path{fill:none;stroke:#3f4134;stroke-width:1}
 .cable-plug.picked circle{stroke:#fff2d7;stroke-width:2.4}
+
+
+.wire.metered .line{
+  stroke:var(--signal-color);
+  opacity:var(--signal-opacity);
+  filter:drop-shadow(0 0 var(--signal-glow) var(--signal-color));
+}
+.xray-on .wire.metered:not(.picked) .line{opacity:.42;filter:none}
+.cable-flow .flow-track{stroke:var(--signal-color);opacity:var(--signal-opacity);filter:drop-shadow(0 0 var(--signal-glow) var(--signal-color))}
+.cable-flow .flow-arrow{stroke:var(--signal-color);opacity:var(--signal-opacity)}
+.inspector .cable-reading{color:var(--signal-color,var(--muted))}

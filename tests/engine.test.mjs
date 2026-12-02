@@ -106,3 +106,11 @@ test('USB shows recording and playback independently, including playback on chan
   result=solve([umc,pc,mic],[usb,wire('mic/xlr','it/mic2')]);
   assert.deepEqual(result.wires[0].flows.map(({from,to})=>[from,to]),[['it/usb','pc/usb']]);
 });
+
+test('USB cable level is the strongest channel, with no sum across channels or directions',()=>{
+  const pc=create('pc','laptop',{ch1:true,ch2:true,ch3:true,ch4:true});
+  const unit=create('unit','umc');
+  const result=solve([pc,unit],[wire('pc/usb','unit/usb','usb')]);
+  near(result.wires[0].level,result.level('unit/play:1'));
+  assert.equal(result.wires[0].level,.24);
+});
