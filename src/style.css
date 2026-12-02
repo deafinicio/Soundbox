@@ -32,8 +32,6 @@ h1,h2,h3{margin:0}
 .inspector a,.inspector p{font-size:12px}
 .inspector p{margin:8px 0 12px}
 .inventory input{padding:9px 8px;width:100%;min-width:0}
-.tabs{display:flex;gap:5px;margin-top:10px}
-.tabs button{font-size:11px;flex:1;padding:6px 4px}
 .group{margin-top:17px}
 .group h3{font:10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#bec4b5;margin-bottom:6px}
 .device{font-size:12px;text-decoration:none;display:flex;align-items:center;text-align:left;justify-content:space-between;width:100%;gap:8px;margin-bottom:4px;padding:8px;color:var(--paper);background:#202621;border:1px solid #333e34;border-radius:5px}

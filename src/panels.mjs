@@ -30,7 +30,7 @@ const panels={
   prodi:{sections:[section('di','Тракт DI',['in1','thru1','out1'],['pad1','lift'])]},
   ar133:{sections:[section('di','Тракт DI',['in','xlrin','link','out'],['pad','lift','battery'])]},
   ha400:{sections:[section('input','Вхід',['in'])],strips:channels(4).map(n=>strip(n,['out'+n],['level'+n])),inputFirst:true},
-  laptop:{sections:[section('playback','Відтворення',['usb','phones'],channels(4).map(n=>'ch'+n))]},
+  laptop:{sections:[section('playback','Відтворення',['usb','usb2','phones'],channels(4).map(n=>'ch'+n))]},
   ...Object.fromEntries(['hs5','hs7','hs8'].map(id=>[id,{sections:[
     section('input','Вхід і рівень',['xlr','jack'],['level','power']),
     section('correction','Корекція АЧХ',[],['room','trim'])

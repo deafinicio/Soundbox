@@ -1,3 +1,6 @@
+import {catalogInstruments} from './catalog-instruments.mjs';
+import {catalogConversion} from './catalog-conversion.mjs';
+import {catalogProcessing} from './catalog-processing.mjs';
 import {buildMixers} from './mixer-profiles.mjs';
 
 const port = (id, label, direction, format, signal, extra = {}) => ({id, label, direction, format, signal, ...extra});
@@ -29,7 +32,7 @@ const umc = {
     ...range(4).map(n => port('insert'+n,'INSERT '+n,'both','TRS','insert')),
     ...[1,2].flatMap(n => [output('main'+n,'MAIN '+(n===1?'L':'R')+' XLR','XLR-M','line'),output('trsmain'+n,'MAIN '+(n===1?'L':'R')+' TRS','TRS','line')]),
     ...range(4).flatMap(n => [output('pb'+n,'PB '+n+' TRS','TRS','line'),output('rca'+n,'PB '+n+' RCA','RCA','line')]),
-    output('phones','PHONES','TRS','phones'), port('usb','USB-B','both','USB-B','usb'),
+    output('phones','PHONES','TRS','phones'), port('usb','USB-B','both','USB-B','usb',{usbAudio:{playback:4,capture:4}}),
     input('midiIn','MIDI IN','DIN','midi'), output('midiOut','MIDI OUT','DIN','midi')
   ],
   controls:[
@@ -62,11 +65,17 @@ const umc = {
 
 const laptop = {
   id:'laptop',name:'Ноутбук · USB Playback',category:'Джерела',kind:'computer',
-  notes:'Умовний USB-хост. Чотири окремі тестові тони імітують канали відтворення.',
-  ports:[port('usb','USB-A','both','USB-A','usb'),output('phones','HEADPHONES','3.5 TRS','phones')],
+  notes:'Умовний USB-хост. Чотири тестові канали відтворення й віртуальний інструмент для тестового MIDI.',
+  ports:[port('usb','USB-A 1','both','USB-A','usb',{host:true}),port('usb2','USB-A 2','both','USB-A','usb',{host:true}),
+    output('phones','HEADPHONES','3.5 TRS','phones')],
   controls:range(4).map(n=>toggle('ch'+n,'PLAYBACK '+n,n===1||n===2)),
   sources:range(4).map(n=>({at:'source'+n,frequency:[0,330,440,550,660][n],level:.24,enabled:'ch'+n})),
-  routes:()=>range(4).flatMap(n=>[route('source'+n,'usbplay:'+n,'USB Playback '+n),...(n<=2?[route('source'+n,'phones','Вбудований ЦАП')]:[])])
+  routes:()=>[
+    ...range(4).flatMap(n=>[route('source'+n,'usbplay:'+n,'USB Playback '+n),...(n<=2?[route('source'+n,'phones','Вбудований ЦАП')]:[])]),
+    route('midiInstrument','phones','Віртуальний інструмент'),
+    route('midiInstrument','usbplay:1','Інструмент → USB 1'),
+    route('midiInstrument','usbplay:2','Інструмент → USB 2')
+  ]
 };
 
 const genericPhones = {
@@ -248,6 +257,15 @@ const prodi = {
   routes:v=>prod2.routes(v).filter(e=>e.from.endsWith('1'))
 };
 
+const nt1={
+  ...microphone('nt15gen','RØDE NT1 5th Generation','https://rode.com/en/microphones/studio-condenser/nt1-5th-generation',-32,335,true),
+  notes:'XLR працює за наявності +48 V. Через USB-C тестовий сигнал можна записати у віртуальний ноутбук. DSP і 32-bit float поза моделлю.',
+  ports:[output('xlr','XLR OUT','XLR-M','mic',{phantom:'required'}),port('usb','USB-C','both','USB-C','usb',{usbAudio:{playback:0,capture:1}})],
+  routes:()=>[route('capsule','xlr','Капсуль → XLR'),route('capsule','capture:1','Капсуль → USB')]
+};
+
+const catalogHelpers={input,output,port,knob,toggle,db,route,range};
+
 export const devices = [
   umc, zed, mg06, atem, di,
   microphone('podmic','RØDE PodMic','https://edge.rode.com/pdf/page/1869/modules/4579/podmic_datasheet.pdf',-57,196),
@@ -260,7 +278,15 @@ export const devices = [
   laptop, genericPhones, utility, guitar, crown, jbl, hs8,
   ...[5,7].map(n=>({...hs8,id:'hs'+n,name:'Yamaha HS'+n,url:'https://data.yamaha.com/files/download/other_assets/4/793644/VHM5490_HS8I_En_OM_D0_views.pdf'})),
   prod2, prodi, ha400, drums,
-  ...buildMixers({input,output,knob,toggle,db,route})
+  ...buildMixers({input,output,knob,toggle,db,route,port}),
+  ...catalogInstruments(catalogHelpers),
+  ...catalogConversion(catalogHelpers),
+  ...catalogProcessing(catalogHelpers),
+  microphone('d112mkii','AKG D112 MKII','https://nl.akg.com/on/demandware.static/-/Sites-masterCatalog_Harman/default/dwef0475a5/pdfs/AKG_d112_mkII_cutsheet.pdf',-55,92),
+  nt1,
+  microphone('r121','Royer R-121','https://www.royerlabs.com/r-121',-47,163),
+  microphone('rtam','dbx RTA-M','https://dbxpro.com/en-US/products/rta-m',-43,1000,true),
+  microphone('e906','Sennheiser e 906','https://assets.sennheiser.com/global-downloads/file/10886/SP_1215_v1.0_e_906_Product_Specification_EN.pdf',20*Math.log10(.0015),218)
 ];
 export const byId = Object.fromEntries(devices.map(d=>[d.id,d]));
 export const parameters = model => Object.fromEntries(model.controls.map(c=>[c.id,c.value]));

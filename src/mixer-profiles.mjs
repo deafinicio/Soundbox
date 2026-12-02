@@ -33,7 +33,7 @@ const digital=[
     url:'https://rode.com/en/products/rodecaster-pro-ii'}
 ];
 
-export function buildMixers({input,output,knob,toggle,db,route}){
+export function buildMixers({input,output,port,knob,toggle,db,route}){
   const group=(id,title,ports,controls)=>({id,title,ports:ports.map(p=>p.id),controls:controls.map(c=>c.id)});
   const level=(id,label,value=75)=>knob(id,label,0,100,value,'%');
   const fader=(id,label)=>({...level(id,label),fader:true});
@@ -115,6 +115,8 @@ export function buildMixers({input,output,knob,toggle,db,route}){
   });
   const digitalModels=digital.map(profile=>{
     const mono=profile.mono??16;
+    const protocol=['x32compact','x32producer','m32rlive'].includes(profile.id)?'aes50':profile.id==='sq5'?'dx':null;
+    const transport=protocol==='dx'?'SLink / DX':'AES50 A';
     const {xlr,trs=0,buses,linePairs=0,lineMono,comboFrom=Infinity,headphones=1,fixed}=profile;
     const mixNames=fixed?['MIX 1','MIX 2','MIX 3','MIX 4','MIX 5–6','MIX 7–8','MIX 9–10']:range(buses).map(k=>'MIX '+k);
     const groups=range(mono).map(n=>{
@@ -132,6 +134,9 @@ export function buildMixers({input,output,knob,toggle,db,route}){
     for(const n of range(linePairs)){
       groups.push(block('st'+n,'ST '+n,[line('st'+n+'L','L'),line('st'+n+'R','R')],[fader('stLevel'+n,'ST '+n+' · FADER')],true));
     }
+    if(protocol)groups.push(block('digital',transport,[port('stage',transport,'both','RJ45',protocol,{channels:16,streamRole:'mixer'})],[
+      toggle('remote','КАНАЛИ 1–16 ЗІ СТЕЙДЖБОКСА')
+    ]));
     groups.push(block('master','MASTER',[],[profile.id==='rodecaster2'?level('master','MONITOR LEVEL'):fader('master','MAIN MIX')]));
     const busNames=['OFF','MAIN L','MAIN R',...mixNames];
     const outputs=range(xlr+trs).map(n=>{
@@ -146,18 +151,20 @@ export function buildMixers({input,output,knob,toggle,db,route}){
     groups.push(block('phones','PHONES',range(headphones).map(n=>output('phones'+n,headphones===1?'PHONES':'PHONES '+n,'TRS','phones')),
       range(headphones).map(n=>level('phonesLevel'+n,'PHONES '+n))));
     return device(profile,
-      'Змодельовано локальні аналогові канали, рівні та маршрутизацію до виходів. Вибір шини на каналі спрощено до одного активного посилу. DSP, цифрові порти, USB й керування сценами поза цією моделлю.',
+      'Змодельовано аналогові канали, рівні та маршрутизацію до виходів. Вибір шини спрощено до одного посилу. DSP, USB й сцени поза моделлю.'+
+      (protocol?' Порт '+transport+' працює із сумісним стейджбоксом. Перемикач призначає віддалені входи на канали 1–16, виходи пульта 1–8 дублюються на стейджбокс.':''),
       groups,v=>[
         ...range(mono).flatMap(n=>{
           const gain=v['fade'+n]/100*Number(!v['mute'+n]);
           const send=v['send'+n];
+          const source=v.remote?'stage:rx:'+n:'pre'+n;
           return [
             route('mic'+n,'pre'+n,'Локальний преамп',db(v['gain'+n])),
             ...(lineMono||n>=comboFrom?[route('line'+n,'pre'+n,'Локальний LINE / INST',db(v['gain'+n]-20))]:[]),
-            ...range(2).map(side=>route('pre'+n,'mix'+side,'MAIN',gain*pan(v['pan'+n],side))),
+            ...range(2).map(side=>route(source,'mix'+side,'MAIN',gain*pan(v['pan'+n],side))),
             ...(send&&send!=='OFF'?(send.includes('–')?range(2).map(side=>
-              route('pre'+n,'bus'+send.slice(4)+' '+(side===1?'L':'R'),'Посил '+send,gain*pan(v['pan'+n],side))
-            ):[route('pre'+n,'bus'+send.slice(4),'Посил '+send,gain)]):[])
+              route(source,'bus'+send.slice(4)+' '+(side===1?'L':'R'),'Посил '+send,gain*pan(v['pan'+n],side))
+            ):[route(source,'bus'+send.slice(4),'Посил '+send,gain)]):[])
           ];
         }),
         ...range(linePairs).flatMap(n=>range(2).map(side=>route('st'+n+(side===1?'L':'R'),'mix'+side,'ST '+n,v['stLevel'+n]/100))),
@@ -167,6 +174,7 @@ export function buildMixers({input,output,knob,toggle,db,route}){
           const main=source.startsWith('MAIN');
           return [route(main?'mix'+(source.endsWith('L')?1:2):'bus'+source.slice(4),'out'+n,source,main?v.master/100:1)];
         }),
+        ...(protocol?range(8).map(n=>route('out'+n,'stage:tx:'+n,'Вихід → '+transport)):[]),
         ...range(headphones).flatMap(n=>range(2).map(side=>route('mix'+side,'phones'+n,'PHONES',(profile.id==='rodecaster2'?100:v.master)*v['phonesLevel'+n]/10000*.707)))
       ]);
   });

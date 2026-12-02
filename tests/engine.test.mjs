@@ -167,3 +167,58 @@ test('digital mixer routes only the selected mix to patched output and phantom i
   assert.equal(result.level('mix/out2'),0);
   assert.equal(result.level('mix/mic2'),0);
 });
+
+test('a USB MIDI keyboard triggers the virtual laptop instrument on a separate USB audio link',()=>{
+  const midi=create('keys','mpkminimk3');
+  const laptop=create('pc','laptop',{ch1:false,ch2:false});
+  const interfaceNode=create('scarlett','scarlett2i2g4');
+  const wiring=[wire('keys/usb','pc/usb','usb'),wire('pc/usb2','scarlett/usb','usbAc')];
+  let r=solve([midi,laptop,interfaceNode],wiring);
+  assert.equal(r.wires[0].code,'midiUsb');
+  assert.ok(r.level('scarlett/out1')>0);
+  midi.sourceOn=false;
+  r=solve([midi,laptop,interfaceNode],wiring);
+  assert.equal(r.level('scarlett/out1'),0);
+});
+
+test('CDJ coax routes to the selected DJM digital channel without entering the line input',()=>{
+  const cdj=create('player','cdj3000');
+  const djm=create('djm','djm900nxs2',{source2:'DIGITAL'});
+  const wiring=[wire('player/digital','djm/digital2','rca')];
+  let r=solve([cdj,djm],wiring);
+  assert.ok(r.level('djm/masterL')>0);
+  assert.equal(r.level('djm/line2L'),0);
+  djm.values.source2='LINE';
+  r=solve([cdj,djm],wiring);
+  assert.equal(r.level('djm/masterL'),0);
+});
+
+test('ADAT carries a microphone from the converter into an interface monitor',()=>{
+  const mic=create('mic','sm57');
+  const converter=create('convert','ada8200');
+  const preamp=create('audio','id14mkii');
+  const r=solve([mic,converter,preamp],[wire('mic/xlr','convert/mic1'),wire('convert/digitalOut','audio/adatIn1','optical')]);
+  assert.ok(r.level('audio/out1')>0);
+  assert.equal(r.level('audio/out2'),0);
+});
+
+test('AES50 forwards an S16 mic to the assigned mixer outputs and returns audio to the stagebox',()=>{
+  const mic=create('mic','sm57');
+  const controller=create('console','x32compact',{remote:true});
+  const box=create('box','s16');
+  const r=solve([mic,controller,box],[wire('mic/xlr','box/mic1'),wire('box/digital','console/stage','ether')]);
+  assert.ok(r.level('console/out7')>0);
+  near(r.level('console/out7'),r.level('box/out7'));
+  assert.equal(r.wires[1].flows.length,2);
+});
+
+test('half-normal patching breaks only when a plug occupies the lower front jack',()=>{
+  const orig=create('source','tone'), replacement=create('replace','tone');
+  const patch=create('patch','nysspp');
+  const wires=[wire('source/out','patch/rearA1','trs')];
+  let r=solve([orig,replacement,patch],wires);
+  assert.ok(r.meter.get('patch/rearB1').has('source/osc'));
+  r=solve([orig,replacement,patch],[...wires,wire('replace/out','patch/frontB1','trs')]);
+  assert.ok(r.meter.get('patch/rearB1').has('replace/osc'));
+  assert.ok(!r.meter.get('patch/rearB1').has('source/osc'));
+});

@@ -3,7 +3,6 @@ import {boardRoutes,renderBoardRoutes} from './xray.mjs';
 import {placePanel} from './board-layout.mjs';
 import {devicePanel} from './panels.mjs';
 import {cableMeter} from './meter.mjs';
-import {catalog} from './catalog.mjs';
 import {cables,instance,key,solve,sourceEnabled} from './engine.mjs';
 
 const $ = id => document.getElementById(id);
@@ -21,7 +20,7 @@ function load(){
   return initial();
 }
 let state=load(), resolved, selected=state.nodes.some(n=>n.id==='interface')?'interface':state.nodes[0]?.id;
-let xray=false, catalogMode=false, origin=null, gesture=null, preview=null, selectedWire=null, context=null, master=null;
+let xray=false, origin=null, gesture=null, preview=null, selectedWire=null, context=null, master=null;
 let zoom=window.innerWidth>=1000&&window.innerWidth<1550 ? .85 : 1;
 const undo=[], voices=new Map(), portEls=new Map(), nodeEls=new Map();
 const openGroups=new Set();
@@ -40,7 +39,7 @@ $('cable').innerHTML=option('auto','Автовибір')+Object.entries(cables).
 function inventory(){
   const query=$('search').value.trim().toLowerCase();
   const groups=new Map();
-  for(const device of catalogMode?[...devices,...catalog]:devices){
+  for(const device of devices){
     const group=catalogCategory[device.category]??device.category;
     if(![device.name,device.category,group].join(' ').toLowerCase().includes(query))continue;
     if(!groups.has(group))groups.set(group,[]);
@@ -49,9 +48,7 @@ function inventory(){
   $('devices').innerHTML=[...groups].sort(([a],[b])=>a.localeCompare(b,'uk')).map(([group,items])=>
     `<details class="group" data-group="${esc(group)}"${query||openGroups.has(group)?' open':''}>
       <summary aria-label="${esc(group)}"><span>${esc(group)}</span><small>${items.length}</small></summary>
-      <div>${items.map(d=>d.id&&byId[d.id]
-        ? `<button class="device" data-add="${d.id}"><span>${esc(d.name)}</span><b aria-hidden="true">+</b></button>`
-        : `<a class="device indexed" href="${esc(d.url)}" target="_blank" rel="noopener"><span>${esc(d.name)}<small>Довідка виробника</small></span><b aria-hidden="true">↗</b></a>`).join('')}</div>
+      <div>${items.map(d=>`<button class="device" data-add="${d.id}"><span>${esc(d.name)}</span><b aria-hidden="true">+</b></button>`).join('')}</div>
     </details>`).join('')||'<p>Приладів не знайдено.</p>';
 }
 const portMarkup = (node,p) => `<button class="port ${p.format.startsWith('XLR')?'xlr':''}" data-port="${key(node.id,p.id)}" title="${esc(p.label+' · '+p.format+' · '+p.signal)}" aria-label="${esc(byId[node.model].name+' · '+p.label)}"><i aria-hidden="true"></i><span>${esc(p.label)}<small>${esc(p.format)}</small></span></button>`;
@@ -303,6 +300,7 @@ function chooseCable(a,b){
   const manually=$('cable').value;
   if(manually!=='auto')return manually;
   const ports=[resolved.ports.get(a)?.port,resolved.ports.get(b)?.port];
+  if(ports.every(p=>p?.signal==='speaker'&&p.format==='TS'))return 'speakerJack';
   for(const [id,c] of Object.entries(cables)){
     if(!c.ends||id==='speakerJack')continue;
     const match=(p,f)=>p&&(p.format===f||p.alt===f);
@@ -355,9 +353,6 @@ for(const [id,offset] of [['zoom-in',.1],['zoom-out',-.1]]) $(id).onclick=()=>{
   zoom=Math.max(.45,Math.min(1.5,zoom+offset));resizeBoard();draw();
 };
 $('search').addEventListener('input',inventory);
-for(const [id,mode] of [['ready',false],['catalog',true]])$(id).onclick=()=>{
-  catalogMode=mode;$('ready').setAttribute('aria-pressed',!mode);$('catalog').setAttribute('aria-pressed',mode);inventory();
-};
 $('devices').addEventListener('click',e=>{
   const group=e.target.closest('summary')?.parentElement;
   if(!group||$('search').value.trim())return;

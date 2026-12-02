@@ -6,6 +6,10 @@ export const cables = {
   ts:{label:'Jack 6,3 мм · TS',ends:['TS','TS'],color:'#f3cf77'},
   rca:{label:'RCA',ends:['RCA','RCA'],color:'#ef867a'},
   usb:{label:'USB-A ↔ USB-B',ends:['USB-A','USB-B'],color:'#9cc1f1'},
+  usbAc:{label:'USB-A ↔ USB-C',ends:['USB-A','USB-C'],color:'#9cc1f1'},
+  usbC:{label:'USB-C ↔ USB-C',ends:['USB-C','USB-C'],color:'#9cc1f1'},
+  optical:{label:'Оптичний TOSLINK',ends:['TOSLINK','TOSLINK'],color:'#b18fe8'},
+  ether:{label:'EtherCON / RJ45',ends:['RJ45','RJ45'],color:'#8ebff0'},
   aux:{label:'Mini-jack 3,5 мм · TRS',ends:['3.5 TRS','3.5 TRS'],color:'#cdacec'},
   aux63:{label:'Jack 6,3 ↔ 3,5 мм · TRS',ends:['TRS','3.5 TRS'],color:'#cdacec'},
   xlrtrs:{label:'XLR-F ↔ TRS',ends:['XLR-M','TRS'],color:'#b6d4a1'},
@@ -42,11 +46,15 @@ function physical(a,b,cable) {
 function classify(a,b,cable) {
   if (!a || !b || !cable) return {code:'incompatible'};
   if (!physical(a.port,b.port,cable)) return {code:'incompatible'};
-  if (a.port.signal==='usb'&&b.port.signal==='usb') {
-    return [a.node.model,b.node.model].includes('laptop')&&[a.node.model,b.node.model].includes('umc') ? {code:'usb'} : {code:'device'};
-  }
+  const host=a.port.host?a:b.port.host?b:null;
+  const device=host===a?b:a;
+  if(host&&device.port.usbAudio)return {code:'usb',host,device};
+  if(host&&device.port.midiDevice)return {code:'midiUsb',host,device};
   if (a.port.direction==='in'&&b.port.direction==='in') return {code:'inputs'};
   if (a.port.direction==='out'&&b.port.direction==='out') return {code:'outputs'};
+  if(a.port.streamRole&&b.port.streamRole&&a.port.streamRole===b.port.streamRole)return {code:'device'};
+  if(a.port.signal===b.port.signal&&a.port.channels&&b.port.channels)return {code:'stream'};
+  if(a.port.signal==='midi'&&b.port.signal==='midi')return {code:'midi'};
   if (!analog.has(a.port.signal)||!analog.has(b.port.signal)) return {code:'unsupported'};
   const [source,target] = a.port.direction==='out'?[a,b]:[b,a];
   if (source.port.signal==='speaker'&&target.port.signal!=='speaker') return {code:'danger'};
@@ -77,10 +85,31 @@ export function solve(nodes,wires) {
     const result=classify(a,b,cables[wire.type]);
 
     if (result.code==='usb') {
-      const [host,unit]=a.node.model==='laptop'?[a.node,b.node]:[b.node,a.node];
-      for(let n=1;n<=4;n++) {
-        add(key(host.id,'usbplay:'+n),key(unit.id,'play:'+n),1,'USB Playback '+n,{wire:wire.id,ports:[key(host.id,'usb'),key(unit.id,'usb')]});
-        add(key(unit.id,'capture:'+n),key(host.id,'record:'+n),1,'USB Record '+n,{wire:wire.id,ports:[key(unit.id,'usb'),key(host.id,'usb')]});
+      const {host,device}=result;
+      const {playback,capture}=device.port.usbAudio;
+      const upstream={wire:wire.id,ports:[key(host.node.id,host.port.id),key(device.node.id,device.port.id)]};
+      const downstream={...upstream,ports:[...upstream.ports].reverse()};
+      for(let n=1;n<=Math.min(4,playback);n++){
+        add(key(host.node.id,'usbplay:'+n),key(device.node.id,'play:'+n),1,'USB Playback '+n,upstream);
+      }
+      for(let n=1;n<=Math.min(4,capture);n++){
+        add(key(device.node.id,'capture:'+n),key(host.node.id,'record:'+n),1,'USB Record '+n,downstream);
+      }
+    }
+    if(result.code==='midiUsb'){
+      const {host,device}=result;
+      add(key(device.node.id,'midiUsb'),key(host.node.id,'midiInstrument'),1,'USB MIDI',
+        {wire:wire.id,ports:[key(device.node.id,device.port.id),key(host.node.id,host.port.id)]});
+    }
+    if(result.code==='stream'||result.code==='midi'){
+      for(const [from,to] of [[a,b],[b,a]]){
+        if(from.port.direction==='in'||to.port.direction==='out')continue;
+        const start=key(from.node.id,from.port.id),end=key(to.node.id,to.port.id);
+        const meta={wire:wire.id,ports:[start,end]};
+        if(result.code==='midi')add(start,end,1,'MIDI',meta);
+        else for(let n=1;n<=Math.min(from.port.channels,to.port.channels);n++){
+          add(start+(from.port.direction==='both'?':tx:':':')+n,end+(to.port.direction==='both'?':rx:':':')+n,1,from.port.signal.toUpperCase()+' '+n,meta);
+        }
       }
     }
     for(const endpoint of [a,b]){
@@ -166,7 +195,7 @@ export function solve(nodes,wires) {
     edges,ports,meter,seeds,monitors,transfers,
     level:id=>strength(meter.get(id)), feedback:[...blocked],
     wires:wireResults.map(w=>{
-      const good=['analog','usb','mismatch'].includes(w.code);
+      const good=['analog','usb','mismatch','stream','midi','midiUsb'].includes(w.code);
       const shorted=w.code==='danger';
       const flows=wireFlows.get(w.id)??[];
       const level=Math.max(0,...flows.map(flow=>flow.level));
