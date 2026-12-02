@@ -1,3 +1,5 @@
+import {buildMixers} from './mixer-profiles.mjs';
+
 const port = (id, label, direction, format, signal, extra = {}) => ({id, label, direction, format, signal, ...extra});
 const input = (id, label, format, signal, extra) => port(id, label, 'in', format, signal, extra);
 const output = (id, label, format, signal, extra) => port(id, label, 'out', format, signal, extra);
@@ -257,7 +259,8 @@ export const devices = [
   microphone('km184','Neumann KM 184','https://www.neumann.com/en-li/products/microphones/km-184-series-180/',20*Math.log10(.015),523,true),
   laptop, genericPhones, utility, guitar, crown, jbl, hs8,
   ...[5,7].map(n=>({...hs8,id:'hs'+n,name:'Yamaha HS'+n,url:'https://data.yamaha.com/files/download/other_assets/4/793644/VHM5490_HS8I_En_OM_D0_views.pdf'})),
-  prod2, prodi, ha400, drums
+  prod2, prodi, ha400, drums,
+  ...buildMixers({input,output,knob,toggle,db,route})
 ];
 export const byId = Object.fromEntries(devices.map(d=>[d.id,d]));
 export const parameters = model => Object.fromEntries(model.controls.map(c=>[c.id,c.value]));

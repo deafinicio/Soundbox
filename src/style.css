@@ -245,3 +245,15 @@ h1,h2,h3{margin:0}
 .fader input[type=range]{writing-mode:vertical-lr;direction:rtl;width:22px;height:64px;margin:2px 0;accent-color:var(--green);cursor:ns-resize}
 .interface .panel-sections .controls{grid-template-columns:repeat(4,minmax(0,1fr))}
 .interface .panel-sections [data-panel=main] .controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+
+.node.console.multibank{width:768px}
+.node.console.multibank[data-panel-count="4"]{width:426px}
+.multibank .channel-bank{row-gap:10px}
+.multibank .panel-sections{grid-template-columns:repeat(4,minmax(0,1fr))}
+.multibank .panel-sections .ports{grid-template-columns:repeat(2,minmax(0,1fr))}
+.multibank .panel-sections .controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+.multibank .panel-sections .fader{min-height:80px}
+.multibank [data-panel^="out"] .controls{grid-template-columns:minmax(0,1fr)}
+.multibank [data-panel^="out"] .ports{grid-template-columns:minmax(0,1fr)}
+.multibank [data-panel="master"]{grid-column:span 2}

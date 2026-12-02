@@ -144,3 +144,26 @@ test('HA400 volume is independent on each headphone output',()=>{
   near(r.level('amp/out2'),r.level('tone/out'));
   assert.ok(r.level('amp/out3')>0);
 });
+
+test('MixWizard AUX 1 stays live at closed fader and AUX 3 follows PRE',()=>{
+  const mixer=create('mix','wz4162',{fade1:0,aux1ch1:100,aux3ch1:100});
+  const mic=create('mic','sm58');
+  const patch=[wire('mic/xlr','mix/mic1')];
+  let result=solve([mixer,mic],patch);
+  assert.ok(result.level('mix/aux1')>0);
+  assert.equal(result.level('mix/aux3'),0);
+  mixer.values.pre1=true;
+  result=solve([mixer,mic],patch);
+  assert.ok(result.level('mix/aux3')>0);
+  assert.equal(result.level('mix/main1'),0);
+});
+
+test('digital mixer routes only the selected mix to patched output and phantom is per input',()=>{
+  const mixer=create('mix','x32compact',{phantom1:true,send1:'MIX 3',patch1:'MIX 3'});
+  const mic=create('mic','at2020');
+  const other=create('other','at2020');
+  const result=solve([mixer,mic,other],[wire('mic/xlr','mix/mic1'),wire('other/xlr','mix/mic2')]);
+  assert.ok(result.level('mix/out1')>0);
+  assert.equal(result.level('mix/out2'),0);
+  assert.equal(result.level('mix/mic2'),0);
+});

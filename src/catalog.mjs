@@ -1,18 +1,5 @@
 // Research index. Entries gain a device definition only after their paths and controls are verified.
 const groups = {
-  'Мікшери':[
-    ['Allen & Heath MixWizard WZ4 16:2','https://www.allen-heath.com/hardware/mixwizard-series/'],
-    ['Allen & Heath SQ-5','https://www.allen-heath.com/hardware/sq/sq-5/'],
-    ['Allen & Heath Qu-16','https://www.allen-heath.com/hardware/qu/qu-16/'],
-    ['Soundcraft EFX12','https://www.soundcraft.com/en/products/efx12'],
-    ['Mackie 1604VLZ4','https://mackie.com/en/products/mixers/vlz4-series/1604VLZ4.html'],
-    ['Behringer Xenyx Q1202USB','https://www.behringer.com/en/search?query=Q1202USB'],
-    ['Behringer X32 Compact','https://www.behringer.com/en/search?query=X32%20COMPACT'],
-    ['Behringer X32 Producer','https://www.behringer.com/en/search?query=X32%20PRODUCER'],
-    ['Midas M32R Live','https://www.midasconsoles.com/'],
-    ['Yamaha DM3','https://usa.yamaha.com/products/proaudio/mixers/dm3/index.html'],
-    ['RØDECaster Pro II','https://rode.com/en/interfaces-and-mixers/rodecaster-series/rodecaster-pro-ii']
-  ],
   'Інтерфейси':[
     ['Focusrite Scarlett 2i2 4th Gen','https://fael-downloads-prod.focusrite.com/customer/prod/downloads/scarlett_2i2_4th_gen_user_guide-pdf-en.pdf'],
     ['Focusrite Scarlett 18i20 4th Gen','https://userguides.focusrite.com/hc/en-gb/articles/28642134240530-Introduction-to-the-Scarlett-18i20-4th-Gen'],

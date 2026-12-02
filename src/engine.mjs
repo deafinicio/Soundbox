@@ -51,8 +51,9 @@ function classify(a,b,cable) {
   const [source,target] = a.port.direction==='out'?[a,b]:[b,a];
   if (source.port.signal==='speaker'&&target.port.signal!=='speaker') return {code:'danger'};
   if (source.port.signal!=='speaker'&&target.port.signal==='speaker') return {code:'speaker'};
-  const phantom = target.port.phantom==='phantom'&&target.node.values.phantom && cable===cables.xlr;
-  const risk = target.port.phantom==='phantom'&&target.node.values.phantom &&
+  const suppliesPhantom = target.port.phantom==='phantom'&&target.node.values[target.port.phantomControl??'phantom'];
+  const phantom = suppliesPhantom&&cable===cables.xlr;
+  const risk = suppliesPhantom&&
     (cable===cables.trsx||!cable.ends||(phantom&&!source.port.phantom));
   if (risk) return {code:'phantom'};
   const targetType = target.port.mode?.startsWith('inst')&&target.node.values[target.port.mode]?'instrument':

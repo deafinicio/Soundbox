@@ -38,7 +38,7 @@ const panels={
 };
 
 export function devicePanel(model){
-  const panel=panels[model.id];
+  const panel=model.panel??panels[model.id];
   if(panel)return panel;
   return {sections:[
     section('inputs','Входи',model.ports.filter(p=>p.direction==='in').map(p=>p.id)),

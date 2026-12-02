@@ -1,5 +1,6 @@
 import {byId,devices} from './devices.mjs';
 import {boardRoutes,renderBoardRoutes} from './xray.mjs';
+import {placePanel} from './board-layout.mjs';
 import {devicePanel} from './panels.mjs';
 import {cableMeter} from './meter.mjs';
 import {catalog} from './catalog.mjs';
@@ -50,7 +51,7 @@ function inventory(){
       <summary aria-label="${esc(group)}"><span>${esc(group)}</span><small>${items.length}</small></summary>
       <div>${items.map(d=>d.id&&byId[d.id]
         ? `<button class="device" data-add="${d.id}"><span>${esc(d.name)}</span><b aria-hidden="true">+</b></button>`
-        : `<a class="device indexed" href="${esc(d.url)}" target="_blank" rel="noopener"><span>${esc(d.name)}<small>Джерело виробника</small></span><b aria-hidden="true">↗</b></a>`).join('')}</div>
+        : `<a class="device indexed" href="${esc(d.url)}" target="_blank" rel="noopener"><span>${esc(d.name)}<small>Довідка виробника</small></span><b aria-hidden="true">↗</b></a>`).join('')}</div>
     </details>`).join('')||'<p>Приладів не знайдено.</p>';
 }
 const portMarkup = (node,p) => `<button class="port ${p.format.startsWith('XLR')?'xlr':''}" data-port="${key(node.id,p.id)}" title="${esc(p.label+' · '+p.format+' · '+p.signal)}" aria-label="${esc(byId[node.model].name+' · '+p.label)}"><i aria-hidden="true"></i><span>${esc(p.label)}<small>${esc(p.format)}</small></span></button>`;
@@ -65,7 +66,7 @@ function ctrlMarkup(node,c,strip=false){
   return `<label class="ctl rotary">${short}<span class="dial" style="--turn:${degrees}deg"><i></i><input type="range" min="${c.min}" max="${c.max}" value="${v}" data-ctrl="${c.id}" aria-label="${label}"></span><output>${v} ${c.unit}</output></label>`;
 }
 function panelMarkup(node,model,panel){
-  const {strips,sections,inputFirst}=panel;
+  const {strips,sections,inputFirst,bankSize}=panel;
   const ports=new Map(model.ports.map(p=>[p.id,p]));
   const controls=new Map(model.controls.map(c=>[c.id,c]));
   const group=(item,vertical)=>{
@@ -78,16 +79,16 @@ function panelMarkup(node,model,panel){
     </section>`;
   };
   const rows=sections?.map(item=>group(item,false)).join('')??'';
-  const bank=strips?`<div class="channel-bank" style="--channels:${strips.length}">${strips.map(item=>group(item,true)).join('')}</div>`:'';
+  const bank=strips?`<div class="channel-bank" style="--channels:${Math.min(strips.length,bankSize??Infinity)}">${strips.map(item=>group(item,true)).join('')}</div>`:'';
   const blocks=rows?`<div class="panel-sections">${rows}</div>`:'';
   return inputFirst?blocks+bank:bank+blocks;
 }
-function renderNodes(){
+function renderNodes(lastPanel){
   portEls.clear();nodeEls.clear();
   nodeLayer.innerHTML=state.nodes.map(node=>{
     const d=byId[node.model];
     const panel=devicePanel(d);
-    return `<article class="node ${d.kind}" data-node="${node.id}" data-panel-count="${panel.strips?.length??0}" style="left:${node.x}px;top:${node.y}px">
+    return `<article class="node ${d.kind}${panel.bankSize?' multibank':''}" data-node="${node.id}" data-panel-count="${panel.strips?.length??0}" style="left:${node.x}px;top:${node.y}px">
       <header class="grip"><span class="screw"></span><div><small>${esc(d.category)}</small><strong>${esc(d.name)}</strong></div><button data-inspect="${node.id}" aria-label="Деталі · ${esc(d.name)}" title="Показати рівні та опис приладу" aria-controls="detail">Деталі</button></header>
       <div class="hardware ${d.kind==='mic'||d.kind==='speaker'?'mesh':''}"><div class="face"><i></i><span>${d.kind==='mic'?'CAPSULE':d.kind==='speaker'?'MONITOR':'SIGNAL'}</span></div>
       ${panelMarkup(node,d,panel)}</div>
@@ -98,31 +99,39 @@ function renderNodes(){
   }).join('');
   nodeLayer.querySelectorAll('[data-port]').forEach(el=>portEls.set(el.dataset.port,el));
   nodeLayer.querySelectorAll('[data-node]').forEach(el=>nodeEls.set(el.dataset.node,el));
-  resizeBoard();
+  resizeBoard(lastPanel);
 }
-function positionNodes(){
-  const placed=[];
-  for(const n of [...state.nodes].sort((a,b)=>a.y-b.y)){
-    const el=nodeEls.get(n.id);
+function positionNodes(lastPanel){
+  const dragged=gesture?.requested?gesture.node:null;
+  const last=dragged??lastPanel;
+  const panels=[...state.nodes].sort((a,b)=>{
+    if(a.id===b.id)return 0;
+    if(a.id===last)return 1;
+    if(b.id===last)return -1;
+    return a.y-b.y||a.x-b.x;
+  });
+  const occupied=[];
+  for(const node of panels){
+    const el=nodeEls.get(node.id);
     if(!el)continue;
-    const width=el.offsetWidth,height=el.offsetHeight;
-    let top=n.y;
-    if(xray){
-      for(const p of placed){
-        if(n.x<p.x+p.width && n.x+width>p.x && top<p.bottom+16){
-          top=p.bottom+16;
-        }
-      }
+    const preferred=node.id===dragged?gesture.requested:node;
+    const box=placePanel({x:preferred.x,y:preferred.y,width:el.offsetWidth,height:el.offsetHeight},occupied);
+    el.style.left=box.x+'px';
+    el.style.top=box.y+'px';
+    occupied.push(box);
+    if(node.id===dragged){
+      gesture.placed=box;
+    }else if(!xray){
+      node.x=box.x;
+      node.y=box.y;
     }
-    el.style.top=top+'px';
-    placed.push({x:n.x,width,bottom:top+height});
   }
 }
-function resizeBoard(){
-  positionNodes();
+function resizeBoard(lastPanel){
+  positionNodes(lastPanel);
   const minimumX=Math.max(1035,viewport.clientWidth/zoom);
   const minimumY=Math.max(700,viewport.clientHeight/zoom);
-  board.style.width=Math.max(minimumX,...state.nodes.map(n=>n.x+(nodeEls.get(n.id)?.offsetWidth||290)+55))+'px';
+  board.style.width=Math.max(minimumX,...state.nodes.map(n=>(nodeEls.get(n.id)?.offsetLeft??n.x)+(nodeEls.get(n.id)?.offsetWidth||290)+55))+'px';
   board.style.height=Math.max(minimumY,...state.nodes.map(n=>(nodeEls.get(n.id)?.offsetTop??n.y)+(nodeEls.get(n.id)?.offsetHeight||180)+55))+'px';
   board.style.transform='scale('+zoom+')';
   $('canvas-size').style.width=board.offsetWidth*zoom+'px';
@@ -281,27 +290,12 @@ function addDevice(model){
     const y=Math.round(viewport.scrollTop/zoom)+25;
     const node=instance(selected,model,x,y,false);
     state.nodes.push(node);
-    renderNodes();
-    const el=nodeEls.get(node.id);
-    const occupied=[...nodeEls.values()].filter(other=>other!==el).map(other=>({
-      left:other.offsetLeft,top:other.offsetTop,right:other.offsetLeft+other.offsetWidth,bottom:other.offsetTop+other.offsetHeight
-    }));
-    const gap=18;
-    const xs=[x,...occupied.map(rect=>rect.right+gap).filter(left=>left>x)].sort((a,b)=>a-b);
-    const ys=[y,...occupied.map(rect=>rect.bottom+gap).filter(top=>top>y)].sort((a,b)=>a-b);
-    const limit=Math.max(x+el.offsetWidth,(viewport.scrollLeft+viewport.clientWidth)/zoom);
-    for(const top of ys){
-      const fit=xs.find(left=>left+el.offsetWidth<=limit&&!occupied.some(rect=>
-        left<rect.right+gap&&left+el.offsetWidth+gap>rect.left&&top<rect.bottom+gap&&top+el.offsetHeight+gap>rect.top
-      ));
-      if(fit===undefined)continue;
-      node.x=fit;
-      node.y=top;
-      break;
-    }
-    el.style.left=node.x+'px';
-    resizeBoard();
-    viewport.scrollTop=Math.max(viewport.scrollTop,el.offsetTop*zoom-30);
+    renderNodes(selected);
+    const el=nodeEls.get(selected);
+    node.x=el.offsetLeft;
+    node.y=el.offsetTop;
+    viewport.scrollLeft=Math.max(viewport.scrollLeft,el.offsetLeft*zoom-28);
+    viewport.scrollTop=Math.max(viewport.scrollTop,el.offsetTop*zoom-25);
   },false);
   status(byId[model].name+' додано.'+(byId[model].sources?.length?' Увімкни тестовий сигнал на модулі.':''));
 }
@@ -493,13 +487,15 @@ board.addEventListener('pointermove',e=>{
   if(!gesture.moved&&Math.hypot(dx,dy)<5)return;
   if(!gesture.moved){
     gesture.moved=true;
-    if(!gesture.from){remember();const n=state.nodes.find(n=>n.id===gesture.node);gesture.start={x:n.x,y:n.y};}
+    if(!gesture.from){
+      const el=nodeEls.get(gesture.node);
+      gesture.start={x:el.offsetLeft,y:el.offsetTop};
+    }
   }
   if(gesture.from)preview=point(e.clientX,e.clientY);
   else{
-    const n=state.nodes.find(n=>n.id===gesture.node);
-    n.x=Math.max(8,gesture.start.x+dx/zoom);n.y=Math.max(8,gesture.start.y+dy/zoom);
-    const el=nodeEls.get(n.id);el.style.left=n.x+'px';el.style.top=n.y+'px';resizeBoard();
+    gesture.requested={x:gesture.start.x+dx/zoom,y:gesture.start.y+dy/zoom};
+    resizeBoard();
   }
   draw();
 });
@@ -511,9 +507,22 @@ board.addEventListener('pointerup',e=>{
     if(g.moved&&target&&target!==g.from)connect(g.from,target);
     else if(!g.moved&&g.prev&&g.prev!==g.from)connect(g.prev,g.from);
     else{origin=g.moved||g.prev===g.from?null:g.from;draw();status(origin?'Вибери друге гніздо.':'З’єднання скасовано.');}
-  }else{selected=g.node;selectedWire=null;draw();inspector();updateAudio();persist();}
+  }else{
+    if(g.placed){
+      const node=state.nodes.find(n=>n.id===g.node);
+      if(node.x!==g.placed.x||node.y!==g.placed.y){
+        remember();
+        node.x=g.placed.x;
+        node.y=g.placed.y;
+      }
+      resizeBoard();
+    }
+    selected=g.node;selectedWire=null;draw();inspector();updateAudio();persist();
+  }
 });
-board.addEventListener('pointercancel',()=>{gesture=null;origin=null;preview=null;draw();persist();});
+board.addEventListener('pointercancel',()=>{
+  gesture=null;origin=null;preview=null;resizeBoard();draw();
+});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
     origin=null;preview=null;
