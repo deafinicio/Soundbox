@@ -122,7 +122,9 @@ function cableGeometry(a,b,offset=0){
     path:`M ${a.x} ${a.y} C ${a.x+pull*direction} ${a.y+drop}, ${b.x-pull*direction} ${b.y+drop}, ${b.x} ${b.y}`,
     x:(a.x+b.x)/2,
     y:(a.y+b.y)/2+drop*.75,
-    angle:Math.atan2(b.y-a.y,b.x-a.x-pull*direction)*180/Math.PI
+    angle:Math.atan2(b.y-a.y,b.x-a.x-pull*direction)*180/Math.PI,
+    startAngle:Math.atan2(drop,pull*direction)*180/Math.PI,
+    endAngle:Math.atan2(drop,-pull*direction)*180/Math.PI
   };
 }
 function cableFlow(w){
@@ -164,6 +166,28 @@ function drawRouteLinks(){
   }
   $('route-links').innerHTML=links.join('')+(xray?resolved.wires.map(cableFlow).join(''):'');
 }
+function drawCables(){
+  const hits=[],front=[],plugs=[];
+  for(const wire of resolved.wires){
+    const a=jack(wire.a),b=jack(wire.b);
+    if(!a||!b)continue;
+    const {path,startAngle,endAngle}=cableGeometry(a,b);
+    const picked=wire.id===selectedWire?'picked':'';
+    const color=cables[wire.type].color;
+    hits.push(`<path class="hit" pathLength="100" d="${path}" data-wire="${wire.id}"/>`);
+    front.push(`<g class="wire ${wire.state} ${picked}" style="--wire:${color}" data-cable="${wire.id}"><path class="outline" d="${path}"/><path class="line" d="${path}"/></g>`);
+    for(const [port,point,angle] of [[wire.a,a,startAngle],[wire.b,b,endAngle]]){
+      plugs.push(`<g class="cable-plug ${wire.state} ${picked}" style="--wire:${color}" data-plug-port="${esc(port)}" transform="translate(${point.x} ${point.y}) rotate(${angle})">
+        <circle r="6.2"/><rect x="-1" y="-3.6" width="14" height="7.2" rx="2.5"/><path d="M4 -2.5V2.5 M7 -2.5V2.5"/>
+      </g>`);
+    }
+    if(wire.state==='danger')plugs.push(`<circle class="fault" cx="${b.x}" cy="${b.y}" r="12"/>`);
+  }
+  const start=origin&&jack(origin);
+  if(start&&preview)front.push(`<path class="preview" d="${cableGeometry(start,preview).path}"/>`);
+  wireSvg.innerHTML=hits.join('');
+  $('cable-front').innerHTML=front.join('')+plugs.join('');
+}
 function draw(){
   for(const [id,el] of portEls) {
     el.classList.toggle('live',resolved.level(id)>0);
@@ -175,14 +199,7 @@ function draw(){
     el.querySelector('[data-inspect]').setAttribute('aria-pressed',id===selected&&!selectedWire);
     el.querySelector('.lamp').classList.toggle('live',[...resolved.meter].some(([p,m])=>p.startsWith(id+'/')&&m.size>0));
   }
-  const lines = resolved.wires.map(w=>{
-    const a=jack(w.a),b=jack(w.b);
-    if(!a||!b)return '';
-    const {path}=cableGeometry(a,b);
-    return `<g class="wire ${w.state} ${w.id===selectedWire?'picked':''}" style="--wire:${cables[w.type].color}"><path class="outline" d="${path}"/><path class="line" d="${path}"/><path class="hit" pathLength="100" d="${path}" data-wire="${w.id}"/>${w.state==='danger'?`<circle class="fault" cx="${b.x}" cy="${b.y}" r="12"/>`:''}</g>`;
-  }).join('');
-  const a=origin&&jack(origin);
-  wireSvg.innerHTML=lines+(a&&preview?`<path class="preview" d="${cableGeometry(a,preview).path}"/>`:'');
+  drawCables();
   drawRouteLinks();
   $('disconnect').disabled=!selectedWire;
   $('counts').textContent=`${state.nodes.length} приладів · ${state.wires.length} кабелів`;
@@ -343,7 +360,17 @@ $('connections').onclick=e=>{
   if(pick)selectCable(pick.dataset.selectCable);
 };
 $('diagnostics').onclick=e=>{const id=e.target.closest('[data-diag]')?.dataset.diag;if(id)selectCable(id);};
-wireSvg.onclick=e=>{const id=e.target.dataset.wire;if(id)selectCable(id);};
+board.addEventListener('click',e=>{
+  const direct=e.target.dataset.wire;
+  if(direct){selectCable(direct);return;}
+  if(e.target.closest('button,input,select,label,.grip')||origin)return;
+  const {x,y}=point(e.clientX,e.clientY);
+  const cursor=wireSvg.createSVGPoint();
+  cursor.x=x;
+  cursor.y=y;
+  const hit=[...wireSvg.querySelectorAll('.hit')].reverse().find(path=>path.isPointInStroke(cursor));
+  if(hit)selectCable(hit.dataset.wire);
+});
 function applyControl(el){
   const node=state.nodes.find(n=>n.id===el.closest('[data-node]').dataset.node);
   const id=el.dataset.ctrl,c=byId[node.model].controls.find(c=>c.id===id);
