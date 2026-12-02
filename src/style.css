@@ -170,3 +170,12 @@ details summary{cursor:pointer;font-size:11px;margin-top:8px;color:var(--muted)}
 #zoom-value{display:none}
 }
 
+
+.scope-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px}
+.scope-header h3{margin:0}
+.scope-header button{padding:4px 6px;font-size:11px}
+#xray-dialog{width:min(1050px,94vw);max-height:90vh;background:#171d18;border:1px solid #849e75;border-radius:12px;color:var(--paper);box-shadow:0 22px 85px #000a}
+#xray-dialog::backdrop{background:#090d0ac4}
+#xray-dialog header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+#xray-dialog h2{font-size:17px}
+#xray-dialog .xray-map{max-height:68vh}

@@ -6,7 +6,7 @@ import {cables,instance,key,solve} from './engine.mjs';
 const $ = id => document.getElementById(id);
 const board=$('board'), wireSvg=$('wires'), viewport=$('viewport'), nodeLayer=$('nodes');
 const initial=()=>({
-  nodes:[instance('pod','podmic',35,87),instance('pc','laptop',35,350),instance('interface','umc',302,44),instance('video','atem',705,71),instance('hp','phones',705,473)],
+  nodes:[instance('pod','podmic',35,87),instance('pc','laptop',35,350),instance('interface','umc',302,44),instance('video','atem',705,71),instance('hp','phones',705,523)],
   wires:[{id:'w1',a:'pod/xlr',b:'interface/mic1',type:'xlr'},{id:'w2',a:'pc/usb',b:'interface/usb',type:'usb'},{id:'w3',a:'interface/phones',b:'hp/in',type:'trs'}]
 });
 const storageKey='soundbox-patch-1';
@@ -122,7 +122,7 @@ function inspector(){
     const readable=id=>names.get(id)??id.slice(id.indexOf('/')+1).replace('capture:','USB REC ').replace('play:','USB PB ').replace('pre','PRE ').replace('mix','MIX ');
     $('detail').innerHTML=`<b>${esc(d.name)}</b><p>${esc(d.notes)}</p>${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">Посібник виробника ↗</a>`:''}
       <p><button id="remove-node">Прибрати прилад</button></p>
-      ${xray?`<h3>Рентген · шлях сигналу</h3>${renderXray(incoming, resolved.level, readable, esc)}<details><summary>Показати всі відгалуження</summary><div class="trace">${incoming.map(e=>`<div class="${e.gain>0&&resolved.level(e.from)>0?'live':''}"><b>${esc(readable(e.from))} → ${esc(readable(e.to))}</b><small>${esc(e.label)} · ${esc(e.gain>0?levelText(resolved.level(e.from)*e.gain):'закрито')}</small></div>`).join('')}</div></details>`
+      ${xray?`<div class="scope-header"><h3>Рентген</h3><button id="expand-xray">Розгорнути</button></div>${renderXray(incoming, resolved.level, readable, esc)}<details><summary>Показати всі відгалуження</summary><div class="trace">${incoming.map(e=>`<div class="${e.gain>0&&resolved.level(e.from)>0?'live':''}"><b>${esc(readable(e.from))} → ${esc(readable(e.to))}</b><small>${esc(e.label)} · ${esc(e.gain>0?levelText(resolved.level(e.from)*e.gain):'закрито')}</small></div>`).join('')}</div></details>`
       :`<div class="levels">${d.ports.filter(p=>resolved.level(key(n.id,p.id))>0).map(p=>`<div><span>${esc(p.label)}</span><output>${levelText(resolved.level(key(n.id,p.id)))}</output></div>`).join('')||'На гніздах тиша.'}</div>`}`;
   }else $('detail').textContent='Вибери прилад або кабель.';
   const map=$('detail').querySelector('.xray-map');
@@ -215,6 +215,12 @@ $('reset').onclick=()=>{
   status('Полотно порожнє. Додай обладнання з каталогу або скасуй очищення.');
 };
 $('detail').onclick=e=>{
+  if(e.target.id==='expand-xray'){
+    $('xray-title').textContent='Рентген · '+byId[state.nodes.find(n=>n.id===selected).model].name;
+    const graph=$('detail').querySelector('.xray-map');
+    $('xray-full').replaceChildren(...(graph?[graph.cloneNode(true)]:[]));
+    $('xray-dialog').showModal();
+  }
   if(e.target.id==='remove-wire'){
     change(()=>{state.wires=state.wires.filter(w=>w.id!==selectedWire);selectedWire=null;},false);status('Кабель від’єднано.');
   }
