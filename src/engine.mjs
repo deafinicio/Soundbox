@@ -73,24 +73,22 @@ export function solve(nodes,wires) {
   for(const wire of wires) {
     const a=ports.get(wire.a), b=ports.get(wire.b);
     const result=classify(a,b,cables[wire.type]);
-    let tap=wire.a;
+
     if (result.code==='usb') {
       const [host,unit]=a.node.model==='laptop'?[a.node,b.node]:[b.node,a.node];
       for(let n=1;n<=4;n++) {
-        add(key(host.id,'usbplay:'+n),key(unit.id,'play:'+n),1,'USB Playback '+n);
-        add(key(unit.id,'capture:'+n),key(host.id,'record:'+n),1,'USB Record '+n);
+        add(key(host.id,'usbplay:'+n),key(unit.id,'play:'+n),1,'USB Playback '+n,{wire:wire.id,ports:[key(host.id,'usb'),key(unit.id,'usb')]});
+        add(key(unit.id,'capture:'+n),key(host.id,'record:'+n),1,'USB Record '+n,{wire:wire.id,ports:[key(unit.id,'usb'),key(host.id,'usb')]});
       }
-      tap=key(unit.id,'play:1');
     }
     if (result.source) {
       const {source,target,phantom}=result;
       const from=key(source.node.id,source.port.id),to=key(target.node.id,target.port.id);
       if (phantom) power.get(source.node.id).add(source.port.id);
       const gain=result.code==='mismatch'&&source.port.signal==='instrument' ? .56 : 1;
-      add(from,to,gain,'Кабель '+cables[wire.type].label,{wire:wire.id});
-      tap=to;
+      add(from,to,gain,'Кабель '+cables[wire.type].label,{wire:wire.id,ports:[from,to]});
     }
-    wireResults.push({...wire,code:result.code,tap,description:resultText[result.code]});
+    wireResults.push({...wire,code:result.code,description:resultText[result.code]});
   }
   for(const node of nodes) {
     const model=byId[node.model];
@@ -132,24 +130,41 @@ export function solve(nodes,wires) {
     return meter.get(v);
   }
   for(const s of seeds) at(s.at).set(s.id,s.level);
+  const transfers=new Map();
+  const wireFlows=new Map();
   for(const vertex of order) {
     for(const edge of outgoing.get(vertex)??[]) {
       if(blocked.has(edge)) continue;
+      let level=0;
       for(const [id,value] of at(vertex)) {
-        at(edge.to).set(id,Math.min(32,(at(edge.to).get(id)??0)+value*edge.gain));
+        const contribution=value*edge.gain;
+        level+=contribution;
+        at(edge.to).set(id,Math.min(32,(at(edge.to).get(id)??0)+contribution));
+      }
+      if(level>0){
+        transfers.set(edge,level);
+        if(edge.wire){
+          let flows=wireFlows.get(edge.wire);
+          if(!flows)wireFlows.set(edge.wire,flows=[]);
+          const [from,to]=edge.ports;
+          const existing=flows.find(flow=>flow.from===from);
+          if(existing)existing.level+=level;
+          else flows.push({from,to,level});
+        }
       }
       indegree.set(edge.to,indegree.get(edge.to)-1);
       if(!indegree.get(edge.to)) order.push(edge.to);
     }
   }
   return {
-    edges,ports,meter,seeds,monitors,
+    edges,ports,meter,seeds,monitors,transfers,
     level:id=>strength(meter.get(id)), feedback:[...blocked],
     wires:wireResults.map(w=>{
       const good=['analog','usb','mismatch'].includes(w.code);
       const shorted=w.code==='danger';
-      const level=good?strength(meter.get(w.tap)):0;
-      return {...w,level,state:shorted?'danger':good?(w.code==='mismatch'||level>=1?'warn':level>0?'signal':'idle'):'error'};
+      const flows=wireFlows.get(w.id)??[];
+      const level=flows.reduce((sum,flow)=>sum+flow.level,0);
+      return {...w,flows,level,state:shorted?'danger':good?(w.code==='mismatch'||level>=1?'warn':level>0?'signal':'idle'):'error'};
     })
   };
 }

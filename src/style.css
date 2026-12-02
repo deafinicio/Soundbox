@@ -111,10 +111,7 @@ h1,h2,h3{margin:0}
 .switch i{width:14px;height:7px;border:1px solid #67715f;border-radius:2px;background:#353d35}
 .switch[aria-pressed=true] i{background:#c8ef9f;box-shadow:0 0 6px #ccf19e75}
 
-.trace{max-height:420px;overflow:auto}
-.trace div,.levels div{background:#202620;border-left:2px solid #3c493d;padding:7px;margin:5px 0;font-size:11px}
-.trace div.live{border-color:var(--green);background:#283427}
-.trace small{display:block;margin-top:3px;color:var(--muted)}
+.levels div{background:#202620;border-left:2px solid #3c493d;padding:7px;margin:5px 0;font-size:11px}
 .levels output{display:block;margin-top:3px;color:var(--green);font-family:var(--mono)}
 .finding{display:block;text-align:left;padding:8px;margin-bottom:7px;background:#2b2522;width:100%;font-size:12px;border-radius:4px;border-left:2px solid #ecac77;color:#f4d3b8}
 .finding.danger,.finding.error{border-color:#e78d7f;color:#f6ada0}
@@ -126,7 +123,6 @@ h1,h2,h3{margin:0}
 .work{height:min(660px,72vh)}
 .inventory{max-height:min(660px,72vh)}
 .inspector{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}
-.trace{max-height:290px}
 .top{padding:0 10px}
 }
 @media(max-width:480px){.layout{grid-template-columns:1fr}
@@ -151,14 +147,6 @@ h1,h2,h3{margin:0}
 .node.mixer .face{background:#251c1b;color:#f5c0a9}
 
 .hit{stroke-dasharray:0 6 88 6}
-.xray-map{max-height:295px;overflow:auto;background:#121713;border:1px solid #3b493c;border-radius:5px;scrollbar-color:#62715d #202621}
-.xray-map svg{display:block}
-.xray-map path{fill:none;stroke:#515d50;stroke-width:1.2}
-.xray-map path.live{stroke:#c3ed9b;stroke-width:1.6;filter:drop-shadow(0 0 2px #a7dd8b)}
-.xray-map rect{fill:#242c24;stroke:#4a5549}
-.xray-map .live rect{fill:#314331;stroke:#9bcc8c}
-.xray-map text{fill:#e0e9d9;font:9px var(--mono)}
-details summary{cursor:pointer;font-size:11px;margin-top:8px;color:var(--muted)}
 
 
 #canvas-size{position:relative;overflow:hidden}
@@ -171,14 +159,6 @@ details summary{cursor:pointer;font-size:11px;margin-top:8px;color:var(--muted)}
 }
 
 
-.scope-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px}
-.scope-header h3{margin:0}
-.scope-header button{padding:4px 6px;font-size:11px}
-#xray-dialog{width:min(1050px,94vw);max-height:90vh;background:#171d18;border:1px solid #849e75;border-radius:12px;color:var(--paper);box-shadow:0 22px 85px #000a}
-#xray-dialog::backdrop{background:#090d0ac4}
-#xray-dialog header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
-#xray-dialog h2{font-size:17px}
-#xray-dialog .xray-map{max-height:68vh}
 
 .group{margin-top:7px}
 .group summary{display:flex;align-items:center;gap:8px;list-style:none;margin:0;padding:9px 7px;background:#222923;border:1px solid #39443a;border-radius:6px;color:var(--paper);font-size:12px}
@@ -199,3 +179,24 @@ details summary{cursor:pointer;font-size:11px;margin-top:8px;color:var(--muted)}
 #disconnect{color:#ffb9ac}
 #disconnect:disabled{color:var(--muted);opacity:.58;cursor:default}
 @media(max-width:620px){.toolbar{flex-wrap:wrap}}
+
+#route-links{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
+#route-links > path{fill:none;stroke:#a0c790;stroke-width:1;stroke-dasharray:2 4;opacity:.42}
+.node-xray{display:none}
+.xray-on .node-xray{display:block;margin:0 6px 6px;border:1px solid #435641;border-radius:5px;background:#141c16}
+.node-xray h3{margin:0;padding:6px 8px;border-bottom:1px solid #324433;color:var(--green);font:10px var(--mono)}
+.no-flow{margin:6px 8px;color:var(--muted);font-size:11px}
+.stage-graph{display:block;width:100%;height:auto}
+.stage-edge{fill:none;stroke-width:1.4}
+.stage-edge.live{stroke:#a8df9a}
+.stage-edge.stopped{stroke:#9a8d79;stroke-dasharray:3 3;opacity:.8}
+.stage rect{fill:#292d26;stroke:#626259}
+.stage.live rect{fill:#243a27;stroke:#789e70}
+.stage text{fill:#e2eddf;font:9px var(--mono)}
+.xray-on .wire:not(.picked) .line{opacity:.50;filter:none}
+.flow-track{fill:none;stroke:#c3ed9b;stroke-width:2;opacity:.65;filter:drop-shadow(0 0 2px #101710)}
+.flow-arrow{stroke:#e4ffc5;stroke-width:2}
+.picked-flow .flow-track{stroke:#e4ffc5;stroke-width:2.5}
+.grip [data-inspect]{flex:none;font-size:10px;padding:4px 6px}
+#inspector-title:focus{outline:1px solid var(--green);outline-offset:4px;border-radius:2px;color:var(--green)}
+@media(prefers-reduced-motion:reduce){.flow-arrow.moving{display:none}}

@@ -83,3 +83,26 @@ test('source switches mute only their own seeds and preserve older saved setting
   tone.sourceOn=true;
   assert.ok(solve([tone],[]).level('tone/out')>0);
 });
+
+test('signal direction follows the circuit regardless of cable drawing order',()=>{
+  const nodes=[create('mic','sm58'),create('it','umc')];
+  let result=solve(nodes,[wire('it/mic1','mic/xlr')]);
+  assert.deepEqual(result.wires[0].flows.map(({from,to})=>[from,to]),[['mic/xlr','it/mic1']]);
+  nodes[0].sourceOn=false;
+  result=solve(nodes,[wire('it/mic1','mic/xlr')]);
+  assert.equal(result.wires[0].flows.length,0);
+});
+
+test('USB shows recording and playback independently, including playback on channel 3',()=>{
+  const mic=create('mic','sm58'), umc=create('it','umc');
+  const pc=create('pc','laptop',{ch1:false,ch2:false,ch3:true});
+  const usb=wire('it/usb','pc/usb','usb');
+  let result=solve([umc,pc],[usb]);
+  assert.deepEqual(result.wires[0].flows.map(({from,to})=>[from,to]),[['pc/usb','it/usb']]);
+  result=solve([umc,pc,mic],[usb,wire('mic/xlr','it/mic2')]);
+  assert.equal(result.wires[0].flows.length,2);
+  assert.ok(result.wires[0].flows.some(flow=>flow.from==='it/usb'&&flow.to==='pc/usb'));
+  pc.sourceOn=false;
+  result=solve([umc,pc,mic],[usb,wire('mic/xlr','it/mic2')]);
+  assert.deepEqual(result.wires[0].flows.map(({from,to})=>[from,to]),[['it/usb','pc/usb']]);
+});

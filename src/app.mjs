@@ -1,5 +1,5 @@
 import {byId,devices} from './devices.mjs';
-import {renderXray} from './xray.mjs';
+import {boardRoutes,renderBoardRoutes} from './xray.mjs';
 import {catalog} from './catalog.mjs';
 import {cables,instance,key,solve,sourceEnabled} from './engine.mjs';
 
@@ -65,11 +65,12 @@ function renderNodes(){
   nodeLayer.innerHTML=state.nodes.map(node=>{
     const d=byId[node.model];
     return `<article class="node ${d.kind}" data-node="${node.id}" style="left:${node.x}px;top:${node.y}px">
-      <header class="grip"><span class="screw"></span><div><small>${esc(d.category)}</small><strong>${esc(d.name)}</strong></div><button data-inspect="${node.id}" aria-label="Інспектор приладу" title="Інспектор приладу">◉</button></header>
+      <header class="grip"><span class="screw"></span><div><small>${esc(d.category)}</small><strong>${esc(d.name)}</strong></div><button data-inspect="${node.id}" aria-label="Деталі · ${esc(d.name)}" title="Показати рівні та опис приладу" aria-controls="detail">Деталі</button></header>
       <div class="hardware ${d.kind==='mic'||d.kind==='speaker'?'mesh':''}"><div class="face"><i></i><span>${d.kind==='mic'?'CAPSULE':d.kind==='speaker'?'MONITOR':'SIGNAL'}</span></div>
       <div class="ports">${d.ports.map(p=>portMarkup(node,p)).join('')}</div></div>
       ${d.sources?.length?`<div class="source-controls"><button class="source-toggle" data-source="${node.id}" aria-pressed="${sourceEnabled(node)}" aria-label="Тестовий сигнал · ${esc(d.name)}"><i></i>Тестовий сигнал <span>${sourceEnabled(node)?'УВІМК.':'ВИМК.'}</span></button></div>`:''}
       ${d.controls.length?`<div class="controls">${d.controls.map(c=>ctrlMarkup(node,c)).join('')}</div>`:''}
+      <section class="node-xray" aria-label="Внутрішній тракт"></section>
       <div class="node-base"><span class="screw"></span><span class="lamp"></span><span class="screw"></span></div>
     </article>`;
   }).join('');
@@ -77,11 +78,30 @@ function renderNodes(){
   nodeLayer.querySelectorAll('[data-node]').forEach(el=>nodeEls.set(el.dataset.node,el));
   resizeBoard();
 }
+function positionNodes(){
+  const placed=[];
+  for(const n of [...state.nodes].sort((a,b)=>a.y-b.y)){
+    const el=nodeEls.get(n.id);
+    if(!el)continue;
+    const width=el.offsetWidth,height=el.offsetHeight;
+    let top=n.y;
+    if(xray){
+      for(const p of placed){
+        if(n.x<p.x+p.width && n.x+width>p.x && top<p.bottom+16){
+          top=p.bottom+16;
+        }
+      }
+    }
+    el.style.top=top+'px';
+    placed.push({x:n.x,width,bottom:top+height});
+  }
+}
 function resizeBoard(){
+  positionNodes();
   const minimumX=Math.max(1035,viewport.clientWidth/zoom);
   const minimumY=Math.max(700,viewport.clientHeight/zoom);
   board.style.width=Math.max(minimumX,...state.nodes.map(n=>n.x+(nodeEls.get(n.id)?.offsetWidth||290)+55))+'px';
-  board.style.height=Math.max(minimumY,...state.nodes.map(n=>n.y+(nodeEls.get(n.id)?.offsetHeight||180)+55))+'px';
+  board.style.height=Math.max(minimumY,...state.nodes.map(n=>(nodeEls.get(n.id)?.offsetTop??n.y)+(nodeEls.get(n.id)?.offsetHeight||180)+55))+'px';
   board.style.transform='scale('+zoom+')';
   $('canvas-size').style.width=board.offsetWidth*zoom+'px';
   $('canvas-size').style.height=board.offsetHeight*zoom+'px';
@@ -94,11 +114,55 @@ function jack(port){
   const r=el.getBoundingClientRect();
   return point(r.left+r.width/2,r.top+r.height/2);
 }
-function curve(a,b){
+function cableGeometry(a,b,offset=0){
   const pull=Math.max(40,Math.abs(b.x-a.x)*.44);
-  const drop=Math.min(160,29+Math.abs(b.x-a.x)*.24);
+  const drop=Math.min(160,29+Math.abs(b.x-a.x)*.24)+offset;
   const direction=b.x>=a.x?1:-1;
-  return `M ${a.x} ${a.y} C ${a.x+pull*direction} ${a.y+drop}, ${b.x-pull*direction} ${b.y+drop}, ${b.x} ${b.y}`;
+  return {
+    path:`M ${a.x} ${a.y} C ${a.x+pull*direction} ${a.y+drop}, ${b.x-pull*direction} ${b.y+drop}, ${b.x} ${b.y}`,
+    x:(a.x+b.x)/2,
+    y:(a.y+b.y)/2+drop*.75,
+    angle:Math.atan2(b.y-a.y,b.x-a.x-pull*direction)*180/Math.PI
+  };
+}
+function cableFlow(w){
+  return w.flows.map((flow,i)=>{
+    const from=jack(flow.from),to=jack(flow.to);
+    if(!from||!to)return '';
+    const g=cableGeometry(from,to,w.flows.length>1?(i===0?-10:10):0);
+    const arrow='<path d="M-5 -4L2 0L-5 4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+    return `<g class="cable-flow ${w.id===selectedWire?'picked-flow':''}" data-flow-from="${esc(flow.from)}" data-flow-to="${esc(flow.to)}">
+      <path class="flow-track" d="${g.path}"/>
+      <g class="flow-arrow" transform="translate(${g.x} ${g.y}) rotate(${g.angle})">${arrow}</g>
+      <g class="flow-arrow moving">${arrow}<animateMotion dur="1.8s" repeatCount="indefinite" rotate="auto" path="${g.path}"/></g>
+      <g class="flow-arrow moving">${arrow}<animateMotion begin="-0.9s" dur="1.8s" repeatCount="indefinite" rotate="auto" path="${g.path}"/></g>
+    </g>`;
+  }).join('');
+}
+function prepareBoardRoutes(){
+  board.classList.toggle('xray-on',xray);
+  for(const [id,el] of nodeEls){
+    const tray=el.querySelector('.node-xray');
+    if(!xray){tray.replaceChildren();continue;}
+    const routes=boardRoutes(id,resolved);
+    tray.innerHTML='<h3>Внутрішній тракт</h3>'+renderBoardRoutes(id,routes,resolved,esc,el.offsetWidth-16);
+  }
+  resizeBoard();
+}
+function drawRouteLinks(){
+  const focused=!selectedWire&&nodeEls.get(selected);
+  const links=[];
+  if(xray&&focused){
+    const tray=focused.querySelector('.node-xray').getBoundingClientRect();
+    for(const stage of focused.querySelectorAll('.stage.live[data-stage-port]')){
+      const rect=stage.getBoundingClientRect(),from=jack(stage.dataset.stagePort);
+      if(!from||rect.left>=tray.right||rect.right<=tray.left)continue;
+      const to=point(rect.left+rect.width/2,rect.top+1);
+      const rail=point(tray.left+3,tray.top).x;
+      links.push(`<path d="M${from.x} ${from.y} H${rail} V${to.y-4} H${to.x} V${to.y}"/>`);
+    }
+  }
+  $('route-links').innerHTML=links.join('')+(xray?resolved.wires.map(cableFlow).join(''):'');
 }
 function draw(){
   for(const [id,el] of portEls) {
@@ -107,17 +171,19 @@ function draw(){
     el.classList.toggle('connected',state.wires.some(w=>w.a===id||w.b===id));
   }
   for(const [id,el] of nodeEls){
-    el.classList.toggle('chosen',id===selected);
+    el.classList.toggle('chosen',id===selected&&!selectedWire);
+    el.querySelector('[data-inspect]').setAttribute('aria-pressed',id===selected&&!selectedWire);
     el.querySelector('.lamp').classList.toggle('live',[...resolved.meter].some(([p,m])=>p.startsWith(id+'/')&&m.size>0));
   }
   const lines = resolved.wires.map(w=>{
     const a=jack(w.a),b=jack(w.b);
     if(!a||!b)return '';
-    const path=curve(a,b);
+    const {path}=cableGeometry(a,b);
     return `<g class="wire ${w.state} ${w.id===selectedWire?'picked':''}" style="--wire:${cables[w.type].color}"><path class="outline" d="${path}"/><path class="line" d="${path}"/><path class="hit" pathLength="100" d="${path}" data-wire="${w.id}"/>${w.state==='danger'?`<circle class="fault" cx="${b.x}" cy="${b.y}" r="12"/>`:''}</g>`;
   }).join('');
   const a=origin&&jack(origin);
-  wireSvg.innerHTML=lines+(a&&preview?`<path class="preview" d="${curve(a,preview)}"/>`:'');
+  wireSvg.innerHTML=lines+(a&&preview?`<path class="preview" d="${cableGeometry(a,preview).path}"/>`:'');
+  drawRouteLinks();
   $('disconnect').disabled=!selectedWire;
   $('counts').textContent=`${state.nodes.length} приладів · ${state.wires.length} кабелів`;
 }
@@ -137,25 +203,16 @@ function showConnections(){
 }
 function inspector(){
   showConnections();
-  const expanded=$('detail').querySelector('details')?.open;
-  const scroll=$('detail').querySelector('.xray-map');
-  const x=scroll?.scrollLeft??0,y=scroll?.scrollTop??0;
   const selectedConnection=resolved.wires.find(w=>w.id===selectedWire);
   const n=state.nodes.find(n=>n.id===selected),d=n&&byId[n.model];
   if(selectedConnection){
     const w=selectedConnection;
     $('detail').innerHTML=`<b>${esc(cables[w.type].label)}</b><p>${esc(portLabel(w.a))}<br>↔ ${esc(portLabel(w.b))}</p><p>${esc(w.description??levelText(w.level))}</p><button id="remove-wire">Від’єднати кабель</button>`;
   }else if(d){
-    const incoming=resolved.edges.filter(e=>e.node===n.id);
-    const names=new Map(d.ports.map(p=>[key(n.id,p.id),p.label]));
-    const readable=id=>names.get(id)??id.slice(id.indexOf('/')+1).replace('capture:','USB REC ').replace('play:','USB PB ').replace('pre','PRE ').replace('mix','MIX ');
     $('detail').innerHTML=`<b>${esc(d.name)}</b><p>${esc(d.notes)}</p>${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">Посібник виробника ↗</a>`:''}
       <p><button id="remove-node">Прибрати прилад</button></p>
-      ${xray?`<div class="scope-header"><h3>Рентген</h3><button id="expand-xray">Розгорнути</button></div>${renderXray(incoming, resolved.level, readable, esc)}<details><summary>Показати всі відгалуження</summary><div class="trace">${incoming.map(e=>`<div class="${e.gain>0&&resolved.level(e.from)>0?'live':''}"><b>${esc(readable(e.from))} → ${esc(readable(e.to))}</b><small>${esc(e.label)} · ${esc(e.gain>0?levelText(resolved.level(e.from)*e.gain):'закрито')}</small></div>`).join('')}</div></details>`
-      :`<div class="levels">${d.ports.filter(p=>resolved.level(key(n.id,p.id))>0).map(p=>`<div><span>${esc(p.label)}</span><output>${levelText(resolved.level(key(n.id,p.id)))}</output></div>`).join('')||'На гніздах тиша.'}</div>`}`;
+      <div class="levels">${d.ports.filter(p=>resolved.level(key(n.id,p.id))>0).map(p=>`<div><span>${esc(p.label)}</span><output>${levelText(resolved.level(key(n.id,p.id)))}</output></div>`).join('')||'На гніздах тиша.'}</div>`;
   }else $('detail').textContent='Вибери прилад або кабель.';
-  const map=$('detail').querySelector('.xray-map');
-  if(map){map.scrollLeft=x;map.scrollTop=y;$('detail').querySelector('details').open=Boolean(expanded);}
   const findings=resolved.wires.filter(w=>w.description).map(w=>`<button class="finding ${w.state}" data-diag="${w.id}">${esc(w.description)}</button>`);
   if(resolved.wires.some(w=>w.level>=1))findings.push('<p class="finding warn">Можливе перевантаження в умовній шкалі.</p>');
   if(resolved.feedback.length)findings.push('<p class="finding danger">Замкнений сигнальний маршрут. Петля позначена, її повтори заглушені.</p>');
@@ -164,7 +221,9 @@ function inspector(){
 
 function update(rebuild=false){
   if(rebuild)renderNodes();
-  resolved=solve(state.nodes,state.wires);draw();inspector();updateAudio();persist();
+  resolved=solve(state.nodes,state.wires);
+  if(xray)prepareBoardRoutes();
+  draw();inspector();updateAudio();persist();
 }
 function change(fn,rebuild=true){remember();fn();update(rebuild);}
 function addDevice(model){
@@ -240,7 +299,13 @@ $('devices').addEventListener('click',e=>{
   else openGroups.add(group.dataset.group);
 });
 $('devices').onclick=e=>{const button=e.target.closest('[data-add]');if(button)addDevice(button.dataset.add);};
-$('xray').onclick=()=>{xray=!xray;selectedWire=null;$('xray').setAttribute('aria-pressed',xray);draw();inspector();};
+$('xray').onclick=()=>{
+  xray=!xray;
+  $('xray').setAttribute('aria-pressed',xray);
+  prepareBoardRoutes();
+  draw();
+  status(xray?'Рентген · стрілки показують напрямок сигналу. Тьмяні лінії в модулі — сигнал не проходить.':'Рентген вимкнено.');
+};
 $('back').onclick=()=>{
   if(!undo.length)return;
   state=undo.pop();selectedWire=null;origin=null;preview=null;update(true);status('Останню дію скасовано.');
@@ -250,12 +315,6 @@ $('reset').onclick=()=>{
   status('Полотно порожнє. Додай обладнання з каталогу або скасуй очищення.');
 };
 $('detail').onclick=e=>{
-  if(e.target.id==='expand-xray'){
-    $('xray-title').textContent='Рентген · '+byId[state.nodes.find(n=>n.id===selected).model].name;
-    const graph=$('detail').querySelector('.xray-map');
-    $('xray-full').replaceChildren(...(graph?[graph.cloneNode(true)]:[]));
-    $('xray-dialog').showModal();
-  }
   if(e.target.id==='remove-wire')disconnect(selectedWire);
   if(e.target.id==='remove-node'){
     change(()=>{state.nodes=state.nodes.filter(n=>n.id!==selected);state.wires=state.wires.filter(w=>![w.a,w.b].some(p=>p.startsWith(selected+'/')));selected=null;});
@@ -315,7 +374,18 @@ nodeLayer.onclick=e=>{
   const control=e.target.closest('button[data-ctrl]');
   if(control){remember();applyControl(control);return;}
   const inspect=e.target.closest('[data-inspect]');
-  if(inspect){selected=inspect.dataset.inspect;selectedWire=null;draw();inspector();updateAudio();return;}
+  if(inspect){
+    selected=inspect.dataset.inspect;
+    selectedWire=null;
+    draw();
+    inspector();
+    updateAudio();
+    const heading=$('inspector-title');
+    heading.focus({preventScroll:true});
+    heading.scrollIntoView({block:'nearest',inline:'nearest'});
+    status('Інспектор · '+byId[state.nodes.find(n=>n.id===selected).model].name);
+    return;
+  }
   if(e.detail===0){
     const target=e.target.closest('[data-port]')?.dataset.port;
     if(target){if(origin&&origin!==target)connect(origin,target);else{origin=target;draw();status('Вибери друге гніздо.');}}
@@ -368,11 +438,12 @@ document.addEventListener('keydown',e=>{
     if(selectedWire){selectedWire=null;inspector();}
     draw();
   }
-  if(e.key==='Delete'&&selectedWire&&!$('xray-dialog').open&&!e.target.closest('input,select,textarea,[contenteditable]')){
+  if(e.key==='Delete'&&selectedWire&&!e.target.closest('input,select,textarea,[contenteditable]')){
     e.preventDefault();
     disconnect(selectedWire);
   }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.matches('input,select')){e.preventDefault();$('back').click();}
 });
+nodeLayer.addEventListener('scroll',drawRouteLinks,true);
 window.addEventListener('resize',()=>{resizeBoard();draw();});
 inventory();update(true);

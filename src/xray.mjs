@@ -1,36 +1,78 @@
-export function renderXray(edges, level, label, esc) {
-  if (!edges.length) return '';
-  const endpoints = [...new Set(edges.flatMap(({from,to})=>[from,to]))];
-  const ranks = new Map(endpoints.map(vertex=>[vertex,0]));
-  // Internal device definitions are directed. The cap keeps a malformed catalog entry renderable.
-  for(let i=0;i<endpoints.length;i++){
+const stageNames={
+  capsule:'Капсуль',osc:'Генератор',pickup:'Звукознімач',module:'Звуковий модуль',
+  stage:'Вхідний каскад',listen:'Прослуховування',bus:'PROGRAM',busL:'Шина L',busR:'Шина R',
+  'usb-in':'USB · прийом','usb-out':'USB · передача'
+};
+const numberedStages={
+  pre:'Преамп',mix:'MIX',amp:'Підсилювач',source:'Плеєр',tx:'Трансформатор',
+  tap:'Після MUTE',fade:'Фейдер',capture:'АЦП → USB',play:'USB Playback',
+  usbplay:'Канал USB',record:'USB Record'
+};
+
+export function boardRoutes(deviceId, solved){
+  const prefix=deviceId+'/';
+  const routes=[];
+  for(const edge of solved.edges){
+    const level=solved.transfers.get(edge)??0;
+    if(edge.node===deviceId&&(level>0||solved.level(edge.from)>0)){
+      routes.push({from:edge.from,to:edge.to,label:edge.label,live:level>0});
+    }
+    if(!level||!edge.ports||!edge.label.startsWith('USB '))continue;
+    const [fromPort,toPort]=edge.ports;
+    if(edge.from.startsWith(prefix))routes.push({from:edge.from,to:prefix+'usb-out',label:edge.label,live:true,port:fromPort});
+    if(edge.to.startsWith(prefix))routes.push({from:prefix+'usb-in',to:edge.to,label:edge.label,live:true,port:toPort});
+  }
+  return routes;
+}
+
+export function renderBoardRoutes(deviceId, routes, solved, esc, width){
+  if(!routes.length)return '<p class="no-flow">На тракті тиша</p>';
+  const ports=new Map(routes.filter(r=>r.port).map(r=>[r.from.endsWith('/usb-in')?r.from:r.to,r.port]));
+  const endpoints=[...new Set(routes.flatMap(({from,to})=>[from,to]))];
+  const ranks=new Map(endpoints.map(id=>[id,0]));
+  for(let i=1;i<endpoints.length;i++){
     let changed=false;
-    for(const edge of edges){
-      const rank=ranks.get(edge.from)+1;
-      if(rank>ranks.get(edge.to)&&rank<endpoints.length){ranks.set(edge.to,rank);changed=true;}
+    for(const {from,to} of routes){
+      const rank=ranks.get(from)+1;
+      if(rank>ranks.get(to)&&rank<endpoints.length){ranks.set(to,rank);changed=true;}
     }
     if(!changed)break;
   }
   const columns=new Map();
-  for(const endpoint of endpoints){
-    const rank=ranks.get(endpoint);
-    const column=columns.get(rank)??[];
-    column.push(endpoint);columns.set(rank,column);
+  for(const id of endpoints){
+    const rank=ranks.get(id);
+    if(!columns.has(rank))columns.set(rank,[]);
+    columns.get(rank).push(id);
   }
+  const active=new Set(routes.filter(r=>r.live).flatMap(r=>[r.from,r.to]));
   const locations=new Map();
-  const maxRows=Math.max(...[...columns.values()].map(column=>column.length));
-  for(const [column,items] of columns)items.forEach((id,row)=>{
-    locations.set(id,{x:10+column*123,y:12+(maxRows-items.length)*14+row*28});
-  });
-  const links=edges.map(e=>{
-    const start=locations.get(e.from),end=locations.get(e.to),mid=(start.x+100+end.x)/2;
-    const active=e.gain>0&&level(e.from)>0;
-    return `<path class="${active?'live':''}" d="M${start.x+100},${start.y+10} C${mid},${start.y+10} ${mid},${end.y+10} ${end.x},${end.y+10}"><title>${esc(e.label)}</title></path>`;
+  const slots=Math.max(2,Math.floor(width/95));
+  const step=width/slots;
+  const box=Math.min(106,step-9);
+  let top=7;
+  for(const [,items] of [...columns].sort(([a],[b])=>a-b)){
+    const count=Math.min(slots,items.length);
+    items.forEach((id,i)=>{
+      const row=Math.floor(i/slots),remainder=Math.min(count,items.length-row*slots);
+      locations.set(id,{x:(width-remainder*step)/2+(i%slots)*step+(step-box)/2,y:top+row*25});
+    });
+    top+=Math.ceil(items.length/slots)*25+15;
+  }
+  const edges=routes.map(r=>{
+    const a=locations.get(r.from),b=locations.get(r.to);
+    const ax=a.x+box/2,bx=b.x+box/2,from=a.y+18,to=b.y-3,mid=(from+to)/2;
+    return `<path class="stage-edge ${r.live?'live':'stopped'}" d="M${ax} ${from} C${ax} ${mid} ${bx} ${mid} ${bx} ${to}" marker-end="url(#${r.live?'live':'stopped'}-${deviceId})"><title>${esc(r.label)}${r.live?'':' · сигнал не проходить'}</title></path>`;
   }).join('');
   const stages=[...locations].map(([id,p])=>{
-    const name=label(id);
-    return `<g class="${level(id)>0?'live':''}"><title>${esc(name)}</title><rect x="${p.x}" y="${p.y}" width="100" height="20" rx="4"/><text x="${p.x+6}" y="${p.y+13}">${esc(name.length>17?name.slice(0,16)+'…':name)}</text></g>`;
+    const port=solved.ports.get(id)?.port;
+    const stage=id.slice(id.indexOf('/')+1);
+    const [,base,channel]=stage.match(/^([a-z]+):?(\d+)$/)??[];
+    const name=port?.label??stageNames[stage]??(numberedStages[base]?`${numberedStages[base]} ${channel}`:stage);
+    const physical=port?id:ports.get(id);
+    return `<g class="stage ${active.has(id)?'live':'stopped'}" ${physical?`data-stage-port="${esc(physical)}"`:''}><title>${esc(name)}</title><rect x="${p.x}" y="${p.y}" width="${box}" height="18" rx="4"/><text x="${p.x+5}" y="${p.y+12}">${esc(name.length>17?name.slice(0,16)+'…':name)}</text></g>`;
   }).join('');
-  const width=Math.max(...[...locations.values()].map(p=>p.x))+110;
-  return `<div class="xray-map" tabindex="0" aria-label="Прокручувана блок-схема"><svg role="img" aria-label="Блок-схема маршрутизації" width="${width}" height="${maxRows*28+24}">${links}${stages}</svg></div>`;
+  return `<svg class="stage-graph" role="img" aria-label="Внутрішні маршрути сигналу" viewBox="0 0 ${width} ${top-14}" width="${width}" height="${top-14}"><defs>
+    <marker id="live-${deviceId}" viewBox="0 0 7 7" refX="5" refY="3.5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L6 3.5L1 6" fill="none" stroke="#c3ed9b"/></marker>
+    <marker id="stopped-${deviceId}" viewBox="0 0 7 7" refX="5" refY="3.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1L6 3.5L1 6" fill="none" stroke="#9a8d79"/></marker>
+  </defs>${edges}${stages}</svg>`;
 }
