@@ -222,3 +222,38 @@ test('half-normal patching breaks only when a plug occupies the lower front jack
   assert.ok(r.meter.get('patch/rearB1').has('replace/osc'));
   assert.ok(!r.meter.get('patch/rearB1').has('source/osc'));
 });
+
+test('feedback produces stable transfers and marks each cable in the loop',()=>{
+  const unit=create('a','umc',{mix:0}), console=create('b','mg06',{gain1:0}), mic=create('c','podmic');
+  const outgoing=wire('a/trsmain1','b/line1','trs');
+  const returning=wire('b/jack1','a/jack1','trs');
+  const incoming=wire('c/xlr','a/mic2');
+  const first=solve([unit,console,mic],[incoming,returning,outgoing]);
+  const second=solve([mic,console,unit],[outgoing,incoming,returning]);
+  assert.deepEqual(first.transfers,second.transfers);
+  assert.deepEqual(first.loops,second.loops);
+  assert.deepEqual(first.loops,[{wires:[outgoing.id,returning.id].sort(),nodes:['a','b']}]);
+  assert.ok(first.feedback.every(edge=>edge.wire));
+  assert.equal(first.wires.filter(w=>w.loop&&w.state==='warn').length,2);
+});
+
+function sumTones(shared){
+  const half=20*Math.log10(.5);
+  const one=create('one','tone',{level:half}), two=create('two','tone',{level:half});
+  const mixer=create('mixer','mg06',{gain1:0,gain2:0,level1:100,level2:100,main:100});
+  const sink=create('sink','mg06');
+  return solve([one,two,mixer,sink],[wire('one/out','mixer/line1','trs'),
+    wire((shared?'one':'two')+'/out','mixer/line2','patch'),wire('mixer/jack1','sink/line1','trs')]);
+}
+test('two independent half-amplitude sources sum by power at a bus and on its cable',()=>{
+  const result=sumTones(false);
+  near(result.level('mixer/mix1'),Math.SQRT1_2);
+  near(result.wires.at(-1).level,Math.SQRT1_2);
+  const edge=[...result.transfers.keys()].find(item=>item.from==='mixer/jack1');
+  near(result.transfers.get(edge),Math.SQRT1_2);
+});
+test('two paths from the same source sum coherently',()=>{
+  const result=sumTones(true);
+  near(result.level('mixer/mix1'),1);
+  near(result.wires.at(-1).level,1);
+});
