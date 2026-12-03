@@ -502,7 +502,7 @@ $('audio').addEventListener('click',async()=>{
     setTimeout(()=>{closing.close().catch(()=>{});},100);
     return;
   }
-  let opening;
+  let opening,timeout;
   try{
     opening=new AudioContext();
     const compressor=opening.createDynamicsCompressor();
@@ -512,16 +512,21 @@ $('audio').addEventListener('click',async()=>{
     context=opening;
     master=context.createGain();master.gain.value=0;
     master.connect(compressor).connect(context.destination);
-    await context.resume();
+    await Promise.race([
+      context.resume(),
+      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Audio device unavailable')),2200);})
+    ]);
     if(context!==opening)return;
     master.gain.setTargetAtTime(.35,context.currentTime,.02);
     $('audio').setAttribute('aria-pressed','true');updateAudio();
     status('Прослуховування увімкнено. Подай сигнал на навушники, колонку або ATEM.');
   }catch{
     if(opening&&opening.state!=='closed')opening.close().catch(()=>{});
-    if(context===opening){context=null;master=null;voices.clear();}
-    status('Браузер не зміг увімкнути тестовий звук.');
-  }
+    if(context===opening||!opening){
+      context=null;master=null;voices.clear();
+      status('Браузер не зміг увімкнути тестовий звук.');
+    }
+  } finally {clearTimeout(timeout);}
 });
 function setZoom(value,x=viewport.clientWidth/2,y=viewport.clientHeight/2,anchor){
   const at=anchor??{x:(viewport.scrollLeft+x)/zoom,y:(viewport.scrollTop+y)/zoom};

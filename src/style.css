@@ -343,3 +343,11 @@ h1,h2,h3{margin:0}
   .interface .panel-group{padding:3px}
   .interface .panel-sections{gap:5px}
 }
+
+@media(max-width:820px){
+  .interface .hardware{padding:5px}
+  .interface .panel-group{padding:2px}
+  .interface .panel-sections{gap:4px}
+  .interface .panel-group .controls{padding-top:2px;gap:2px}
+  .interface .panel-group .ports+.controls{margin-top:2px}
+}
