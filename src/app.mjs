@@ -182,7 +182,7 @@ function positionNodes(lastPanel){
 }
 function resizeBoard(lastPanel){
   jackPositions.clear();
-  const {clientWidth,clientHeight}=viewport;
+  const {clientWidth,clientHeight}=gesture?.viewportSize??viewport;
   if(!clientWidth)return;
   positionNodes(lastPanel);
   const minimumX=Math.max(mobile.matches?0:1035,clientWidth/zoom);
@@ -199,6 +199,11 @@ function resizeBoard(lastPanel){
 }
 const point=(x,y)=>{const r=board.getBoundingClientRect();return {x:(x-r.left)/zoom,y:(y-r.top)/zoom};};
 function jack(port,boardRect){
+  const anchor=gesture?.anchors?.get(port);
+  if(anchor){
+    const box=boxes.get(anchor.node);
+    return {x:box.x+anchor.x,y:box.y+anchor.y};
+  }
   if(jackPositions.has(port))return jackPositions.get(port);
   boardRect??=board.getBoundingClientRect();
   const button=portEls.get(port);
@@ -708,16 +713,23 @@ nodeLayer.addEventListener('pointerdown',e=>{
   const port=e.target.closest('[data-port]')?.dataset.port;
   const grip=e.target.closest('.grip');
   if(port||grip&&!e.target.closest('button')){
-    gesture={id:e.pointerId,from:port,prev:origin,x:e.clientX,y:e.clientY,node:item.dataset.node,moved:false,sizes:port?null:panelSizes()};
+    gesture={id:e.pointerId,from:port,prev:origin,x:e.clientX,y:e.clientY,node:item.dataset.node,moved:false,
+      sizes:port?null:panelSizes(),viewportSize:port?null:{clientWidth:viewport.clientWidth,clientHeight:viewport.clientHeight}
+    };
     if(port){origin=port;preview=point(e.clientX,e.clientY);draw();}
     e.preventDefault();board.setPointerCapture(e.pointerId);
   }
 });
 function moveGesture(){
   if(!gesture?.moved)return;
-  if(gesture.from)preview=point(gesture.cursor.x,gesture.cursor.y);
-  else resizeBoard();
-  draw();
+  if(gesture.from){
+    preview=point(gesture.cursor.x,gesture.cursor.y);
+    drawCables();
+  }else{
+    resizeBoard();
+    drawCables();
+    if(xray)drawRouteLinks();
+  }
 }
 board.addEventListener('pointermove',e=>{
   if(!gesture||gesture.id!==e.pointerId)return;
@@ -725,7 +737,16 @@ board.addEventListener('pointermove',e=>{
   if(!gesture.moved&&Math.hypot(dx,dy)<5)return;
   if(!gesture.moved){
     gesture.moved=true;
-    if(!gesture.from)gesture.start=boxes.get(gesture.node);
+    if(!gesture.from){
+      gesture.start=boxes.get(gesture.node);
+      gesture.anchors=new Map();
+      const rect=board.getBoundingClientRect();
+      for(const {a,b} of resolved.wires)for(const id of [a,b]){
+        const node=resolved.ports.get(id).node.id;
+        const box=boxes.get(node), location=jack(id,rect);
+        if(location)gesture.anchors.set(id,{node,x:location.x-box.x,y:location.y-box.y});
+      }
+    }
   }
   if(gesture.from)gesture.cursor={x:e.clientX,y:e.clientY};
   else gesture.requested={x:gesture.start.x+dx/zoom,y:gesture.start.y+dy/zoom};
