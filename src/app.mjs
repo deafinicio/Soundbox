@@ -4,6 +4,7 @@ import {placePanel} from './board-layout.mjs';
 import {devicePanel} from './panels.mjs';
 import {cableMeter} from './meter.mjs';
 import {cables,instance,key,solve,sourceEnabled} from './engine.mjs';
+import {loadSavedState,replacedWires,storageKey} from './state.mjs';
 
 const $ = id => document.getElementById(id);
 const board=$('board'), wireSvg=$('wires'), viewport=$('viewport'), nodeLayer=$('nodes');
@@ -11,13 +12,9 @@ const initial=()=>({
   nodes:[instance('pod','podmic',35,87),instance('pc','laptop',35,350),instance('interface','umc',302,44),instance('video','atem',705,71),instance('hp','phones',705,523)],
   wires:[{id:'w1',a:'pod/xlr',b:'interface/mic1',type:'xlr'},{id:'w2',a:'pc/usb',b:'interface/usb',type:'usb'},{id:'w3',a:'interface/phones',b:'hp/in',type:'trs'}]
 });
-const storageKey='soundbox-patch-1';
 function load(){
-  try{
-    const saved=JSON.parse(localStorage.getItem(storageKey));
-    if(saved?.nodes.every(n=>byId[n.model])&&Array.isArray(saved.wires)) return saved;
-  }catch{}
-  return initial();
+  try{return loadSavedState(localStorage)??initial();}
+  catch{return initial();}
 }
 let state=load(), resolved, selected=state.nodes.some(n=>n.id==='interface')?'interface':state.nodes[0]?.id;
 let xray=false, origin=null, gesture=null, preview=null, selectedWire=null, context=null, master=null;
@@ -43,7 +40,17 @@ const esc = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;
 const unique=()=>crypto.randomUUID?.()??String(Date.now())+Math.random().toString(36).slice(2);
 const status=text=>$('status').textContent=text;
 const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));}catch{}};
-const remember=()=>{undo.push(structuredClone(state));if(undo.length>40)undo.shift();};
+let controlEdit=null;
+function record(snapshot){
+  if(snapshot===JSON.stringify(state))return;
+  undo.push(JSON.parse(snapshot));
+  if(undo.length>40)undo.shift();
+}
+function remember(){controlEdit=null;undo.push(structuredClone(state));if(undo.length>40)undo.shift();}
+function beginControl(el){
+  if(!el.matches('input[data-ctrl],select[data-ctrl]'))return;
+  if(controlEdit?.el!==el)controlEdit={el,before:JSON.stringify(state),last:0};
+}
 const option = (value,label) => `<option value="${esc(value)}">${esc(label)}</option>`;
 $('cable').innerHTML=option('auto','Автовибір')+Object.entries(cables).map(([id,c])=>option(id,c.label)).join('');
 
@@ -59,19 +66,19 @@ function inventory(){
   $('devices').innerHTML=[...groups].sort(([a],[b])=>a.localeCompare(b,'uk')).map(([group,items])=>
     `<details class="group" data-group="${esc(group)}"${query||openGroups.has(group)?' open':''}>
       <summary aria-label="${esc(group)}"><span>${esc(group)}</span><small>${items.length}</small></summary>
-      <div>${items.map(d=>`<button class="device" data-add="${d.id}"><span>${esc(d.name)}</span><b aria-hidden="true">+</b></button>`).join('')}</div>
+      <div>${items.map(d=>`<button class="device" data-add="${esc(d.id)}"><span>${esc(d.name)}</span><b aria-hidden="true">+</b></button>`).join('')}</div>
     </details>`).join('')||'<p>Приладів не знайдено.</p>';
 }
-const portMarkup = (node,p) => `<button class="port ${p.format.startsWith('XLR')?'xlr':''}" data-port="${key(node.id,p.id)}" title="${esc(p.label+' · '+p.format+' · '+p.signal)}" aria-label="${esc(byId[node.model].name+' · '+p.label)}"><i aria-hidden="true"></i><span>${esc(p.label)}<small>${esc(p.format)}</small></span></button>`;
+const portMarkup = (node,p) => `<button class="port ${p.format.startsWith('XLR')?'xlr':''}" data-port="${esc(key(node.id,p.id))}" title="${esc(p.label+' · '+p.format+' · '+p.signal)}" aria-label="${esc(byId[node.model].name+' · '+p.label)}"><i aria-hidden="true"></i><span>${esc(p.label)}<small>${esc(p.format)}</small></span></button>`;
 
 function ctrlMarkup(node,c,strip=false){
   const v=node.values[c.id], label=esc(c.label);
   const short=strip?label.replace(/^(?:CH \d+|MIC \d+) · /,'').replace(/^(GAIN|PAD|INST|LEVEL) \d+$/,'$1'):label;
-  if(c.fader)return `<label class="ctl fader">${short}<input type="range" min="${c.min}" max="${c.max}" value="${v}" data-ctrl="${c.id}" aria-label="${label}"><output>${v} ${c.unit}</output></label>`;
-  if(c.options)return `<label class="ctl">${short}<select data-ctrl="${c.id}" aria-label="${label}">${c.options.map(o=>`<option${v===o?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
-  if(typeof v==='boolean') return `<button class="ctl switch" data-ctrl="${c.id}" aria-pressed="${v}" aria-label="${label}"><i></i>${short}</button>`;
+  if(c.fader)return `<label class="ctl fader">${short}<input type="range" min="${esc(c.min)}" max="${esc(c.max)}" value="${esc(v)}" data-ctrl="${esc(c.id)}" aria-label="${label}"><output>${esc(v)} ${esc(c.unit)}</output></label>`;
+  if(c.options)return `<label class="ctl">${short}<select data-ctrl="${esc(c.id)}" aria-label="${label}">${c.options.map(o=>`<option${v===o?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+  if(typeof v==='boolean') return `<button class="ctl switch" data-ctrl="${esc(c.id)}" aria-pressed="${esc(v)}" aria-label="${label}"><i></i>${short}</button>`;
   const degrees=(v-c.min)/(c.max-c.min)*270-135;
-  return `<label class="ctl rotary">${short}<span class="dial" style="--turn:${degrees}deg"><i></i><input type="range" min="${c.min}" max="${c.max}" value="${v}" data-ctrl="${c.id}" aria-label="${label}"></span><output>${v} ${c.unit}</output></label>`;
+  return `<label class="ctl rotary">${short}<span class="dial" style="--turn:${esc(degrees)}deg"><i></i><input type="range" min="${esc(c.min)}" max="${esc(c.max)}" value="${esc(v)}" data-ctrl="${esc(c.id)}" aria-label="${label}"></span><output>${esc(v)} ${esc(c.unit)}</output></label>`;
 }
 function panelMarkup(node,model,panel){
   const {strips,sections,inputFirst,bankSize}=panel;
@@ -80,8 +87,8 @@ function panelMarkup(node,model,panel){
   const group=(item,vertical)=>{
     const sockets=item.ports.map(id=>portMarkup(node,ports.get(id))).join('');
     const settings=item.controls.map(id=>ctrlMarkup(node,controls.get(id),vertical)).join('');
-    return `<section class="panel-group ${vertical?'channel-strip':''}" data-panel="${item.id}" aria-label="${item.title}">
-      <h3>${item.title}</h3>
+    return `<section class="panel-group ${vertical?'channel-strip':''}" data-panel="${esc(item.id)}" aria-label="${esc(item.title)}">
+      <h3>${esc(item.title)}</h3>
       ${sockets?`<div class="ports">${sockets}</div>`:''}
       ${settings?`<div class="controls" style="--settings:${Math.min(4,item.controls.length)}">${settings}</div>`:''}
     </section>`;
@@ -96,11 +103,11 @@ function renderNodes(lastPanel){
   nodeLayer.innerHTML=state.nodes.map(node=>{
     const d=byId[node.model];
     const panel=devicePanel(d);
-    return `<article class="node ${d.kind}${panel.bankSize?' multibank':''}" data-node="${node.id}" data-panel-count="${panel.strips?.length??0}" style="left:${node.x}px;top:${node.y}px">
-      <header class="grip"><span class="screw"></span><div><small>${esc(d.category)}</small><strong>${esc(d.name)}</strong></div><button data-inspect="${node.id}" aria-label="Деталі · ${esc(d.name)}" title="Показати рівні та опис приладу" aria-controls="detail">Деталі</button></header>
+    return `<article class="node ${d.kind}${panel.bankSize?' multibank':''}" data-node="${esc(node.id)}" data-panel-count="${panel.strips?.length??0}" style="left:${esc(node.x)}px;top:${esc(node.y)}px">
+      <header class="grip"><span class="screw"></span><div><small>${esc(d.category)}</small><strong>${esc(d.name)}</strong></div><button data-inspect="${esc(node.id)}" aria-label="Деталі · ${esc(d.name)}" title="Показати рівні та опис приладу" aria-controls="detail">Деталі</button></header>
       <div class="hardware ${d.kind==='mic'||d.kind==='speaker'?'mesh':''}"><div class="face"><i></i><span>${d.kind==='mic'?'CAPSULE':d.kind==='speaker'?'MONITOR':'SIGNAL'}</span></div>
       ${panelMarkup(node,d,panel)}</div>
-      ${d.sources?.length?`<div class="source-controls"><button class="source-toggle" data-source="${node.id}" aria-pressed="${sourceEnabled(node)}" aria-label="Тестовий сигнал · ${esc(d.name)}"><i></i>Тестовий сигнал <span>${sourceEnabled(node)?'УВІМК.':'ВИМК.'}</span></button></div>`:''}
+      ${d.sources?.length?`<div class="source-controls"><button class="source-toggle" data-source="${esc(node.id)}" aria-pressed="${esc(sourceEnabled(node))}" aria-label="Тестовий сигнал · ${esc(d.name)}"><i></i>Тестовий сигнал <span>${sourceEnabled(node)?'УВІМК.':'ВИМК.'}</span></button></div>`:''}
       <section class="node-xray" aria-label="Внутрішній тракт"></section>
       <div class="node-base"><span class="screw"></span><span class="lamp"></span><span class="screw"></span></div>
     </article>`;
@@ -178,7 +185,7 @@ function cableFlow(w){
     if(!from||!to)return '';
     const g=cableGeometry(from,to,w.flows.length>1?(i===0?-10:10):0);
     const arrow='<path d="M-5 -4L2 0L-5 4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
-    return `<g class="cable-flow ${w.id===selectedWire?'picked-flow':''}" style="${meterStyle(flow.level)}" data-cable="${w.id}" data-flow-from="${esc(flow.from)}" data-flow-to="${esc(flow.to)}">
+    return `<g class="cable-flow ${w.id===selectedWire?'picked-flow':''}" style="${meterStyle(flow.level)}" data-cable="${esc(w.id)}" data-flow-from="${esc(flow.from)}" data-flow-to="${esc(flow.to)}">
       <path class="flow-track" d="${g.path}"/>
       <g class="flow-arrow" transform="translate(${g.x} ${g.y}) rotate(${g.angle})">${arrow}</g>
       <g class="flow-arrow moving">${arrow}<animateMotion dur="1.8s" repeatCount="indefinite" rotate="auto" path="${g.path}"/></g>
@@ -241,12 +248,12 @@ function drawCables(){
     const {path,startAngle,endAngle}=cableGeometry(a,b);
     const picked=wire.id===selectedWire?'picked':'';
     const color=cables[wire.type].color;
-    hits.push(`<path class="hit" pathLength="100" d="${path}" data-wire="${wire.id}" role="button" tabindex="0" aria-label="${esc(portLabel(wire.a)+' ↔ '+portLabel(wire.b))}"/>`);
-    front.push(`<g class="wire ${wire.state} ${picked}${wire.level>0?' metered':''}" style="--wire:${color};${meterStyle(wire.level)}" data-cable="${wire.id}">
+    hits.push(`<path class="hit" pathLength="100" d="${path}" data-wire="${esc(wire.id)}" role="button" tabindex="0" aria-label="${esc(portLabel(wire.a)+' ↔ '+portLabel(wire.b))}"/>`);
+    front.push(`<g class="wire ${esc(wire.state)} ${picked}${wire.level>0?' metered':''}" style="--wire:${color};${meterStyle(wire.level)}" data-cable="${esc(wire.id)}">
       <path class="outline" d="${path}"/><path class="line" d="${path}"/>
     </g>`);
     for(const [port,point,angle] of [[wire.a,a,startAngle],[wire.b,b,endAngle]]){
-      plugs.push(`<g class="cable-plug ${wire.state} ${picked}" style="--wire:${color}" data-plug-port="${esc(port)}" data-cable="${wire.id}" transform="translate(${point.x} ${point.y}) rotate(${angle})">
+      plugs.push(`<g class="cable-plug ${esc(wire.state)} ${picked}" style="--wire:${color}" data-plug-port="${esc(port)}" data-cable="${esc(wire.id)}" transform="translate(${point.x} ${point.y}) rotate(${angle})">
         <circle r="6.2"/><rect x="-1" y="-3.6" width="14" height="7.2" rx="2.5"/><path d="M4 -2.5V2.5 M7 -2.5V2.5"/>
       </g>`);
     }
@@ -287,7 +294,7 @@ function showConnections(){
   const focus=panel.contains(document.activeElement)?document.activeElement.dataset.selectCable:null;
   panel.innerHTML=resolved.wires.map(w=>{
     const path=esc(portLabel(w.a)+' ↔ '+portLabel(w.b));
-    return `<div class="connection"><button data-select-cable="${w.id}" aria-pressed="${w.id===selectedWire}" title="${path}">${path}</button><button class="unlink" data-unlink="${w.id}" aria-label="Від’єднати кабель: ${path}" title="Від’єднати кабель">×</button></div>`;
+    return `<div class="connection"><button data-select-cable="${esc(w.id)}" aria-pressed="${w.id===selectedWire}" title="${path}">${path}</button><button class="unlink" data-unlink="${esc(w.id)}" aria-label="Від’єднати кабель: ${path}" title="Від’єднати кабель">×</button></div>`;
   }).join('')||'<p>Кабелів немає.</p>';
   if(focus)[...panel.querySelectorAll('[data-select-cable]')].find(button=>button.dataset.selectCable===focus)?.focus({preventScroll:true});
 }
@@ -297,13 +304,13 @@ function inspector(){
   const n=state.nodes.find(n=>n.id===selected),d=n&&byId[n.model];
   if(selectedConnection){
     const w=selectedConnection;
-    $('detail').innerHTML=`<b>${esc(cables[w.type].label)}</b><p>${esc(portLabel(w.a))}<br>↔ ${esc(portLabel(w.b))}</p>${w.description?`<p>${esc(w.description)}</p>`:''}<p class="cable-reading" style="${meterStyle(w.level)}">${levelText(w.level)}${w.level>=1?' · Перевантаження':''}</p><button id="remove-wire">Від’єднати кабель</button>`;
+    $('detail').innerHTML=`<b>${esc(cables[w.type].label)}</b><p>${esc(portLabel(w.a))}<br>↔ ${esc(portLabel(w.b))}</p>${w.description?`<p>${esc(w.description)}</p>`:''}<p class="cable-reading" style="${meterStyle(w.level)}">${esc(levelText(w.level))}${w.level>=1?' · Перевантаження':''}</p><button id="remove-wire">Від’єднати кабель</button>`;
   }else if(d){
     $('detail').innerHTML=`<b>${esc(d.name)}</b><p>${esc(d.notes)}</p>${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">Посібник виробника ↗</a>`:''}
       <p><button id="remove-node">Прибрати прилад</button></p>
-      <div class="levels">${d.ports.filter(p=>resolved.level(key(n.id,p.id))>0).map(p=>`<div><span>${esc(p.label)}</span><output>${levelText(resolved.level(key(n.id,p.id)))}</output></div>`).join('')||'На гніздах тиша.'}</div>`;
+      <div class="levels">${d.ports.filter(p=>resolved.level(key(n.id,p.id))>0).map(p=>`<div><span>${esc(p.label)}</span><output>${esc(levelText(resolved.level(key(n.id,p.id))))}</output></div>`).join('')||'На гніздах тиша.'}</div>`;
   }else $('detail').textContent='Вибери прилад або кабель.';
-  const findings=resolved.wires.filter(w=>w.description).map(w=>`<button class="finding ${w.state}" data-diag="${w.id}">${esc(w.description)}</button>`);
+  const findings=resolved.wires.filter(w=>w.description).map(w=>`<button class="finding ${esc(w.state)}" data-diag="${esc(w.id)}">${esc(w.description)}</button>`);
   if(resolved.wires.some(w=>w.level>=1))findings.push('<p class="finding warn">Перевантаження сигналу в умовній шкалі симулятора.</p>');
   if(resolved.feedback.length)findings.push('<p class="finding danger">Замкнений сигнальний маршрут. Петля позначена, її повтори заглушені.</p>');
   $('diagnostics').innerHTML=findings.join('')||'<p>Проблем у поточній комутації не виявлено.</p>';
@@ -315,7 +322,13 @@ function update(rebuild=false){
   if(xray)prepareBoardRoutes();
   draw();inspector();updateAudio();persist();
 }
-function change(fn,rebuild=true){remember();fn();update(rebuild);}
+function change(fn,rebuild=true){
+  controlEdit=null;
+  const before=JSON.stringify(state);
+  fn();
+  update(rebuild);
+  record(before);
+}
 function addDevice(model){
   if(!byId[model])return;
   if(mobile.matches)showView('work');
@@ -352,14 +365,18 @@ function connect(a,b){
   if(a===b){draw();return;}
   const type=chooseCable(a,b);
   if(state.wires.some(w=>(w.a===a&&w.b===b)||(w.a===b&&w.b===a))){status('Між цими гніздами вже є кабель.');draw();return;}
+  const replaced=replacedWires(state.wires,a,b,type);
+  const previous=replaced.map(w=>portLabel(w.a)+' ↔ '+portLabel(w.b));
   change(()=>{
     selectedWire=unique();
-    // Physical sockets hold one plug. The abstract jumper can explore an additional connection.
-    if(type!=='patch')state.wires=state.wires.filter(w=>w.type==='patch'||![w.a,w.b].some(p=>p===a||p===b));
+    state.wires=state.wires.filter(w=>!replaced.includes(w));
     state.wires.push({id:selectedWire,a,b,type});
   },false);
   const result=resolved.wires.find(w=>w.id===selectedWire);
-  status(result.description??'Кабель під’єднано.');
+  if(previous.length){
+    const message=previous.length===1?'Замінено кабель: ':'Замінено кабелів: '+previous.length+'. Перший — ';
+    status(message+previous[0]+'. ↶ повертає попередній стан.');
+  }else status(result.description??'Кабель під’єднано.');
 }
 function updateAudio(){
   if(!context)return;
@@ -437,7 +454,7 @@ $('xray').onclick=()=>{
 };
 $('back').onclick=()=>{
   if(!undo.length)return;
-  state=undo.pop();selectedWire=null;origin=null;preview=null;update(true);status('Останню дію скасовано.');
+  controlEdit=null;state=undo.pop();selectedWire=null;origin=null;preview=null;update(true);status('Останню дію скасовано.');
 };
 $('reset').onclick=()=>{
   change(()=>{state={nodes:[],wires:[]};selected=null;selectedWire=null;origin=null;preview=null;});
@@ -531,12 +548,25 @@ nodeLayer.onclick=e=>{
     if(target){if(origin&&origin!==target)connect(origin,target);else{origin=target;draw();status('Вибери друге гніздо.');}}
   }
 };
-nodeLayer.addEventListener('input',e=>{if(e.target.dataset.ctrl)applyControl(e.target);});
+nodeLayer.addEventListener('focusin',e=>beginControl(e.target));
+nodeLayer.addEventListener('focusout',e=>{if(e.target===controlEdit?.el)controlEdit=null;});
+nodeLayer.addEventListener('input',e=>{
+  const el=e.target;
+  if(!el.matches('input[data-ctrl],select[data-ctrl]'))return;
+  beginControl(el);
+  const now=performance.now();
+  const before=!controlEdit.last?controlEdit.before:JSON.stringify(state);
+  const first=!controlEdit.last||now-controlEdit.last>=500;
+  applyControl(el);
+  if(before===JSON.stringify(state))return;
+  if(first)record(before);
+  controlEdit.last=now;
+});
 nodeLayer.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
   const item=e.target.closest('[data-node]');
   if(!item)return;
-  if(e.target.matches('input[type="range"],select')){remember();return;}
+  if(e.target.matches('input[type="range"],select')){beginControl(e.target);return;}
   const port=e.target.closest('[data-port]')?.dataset.port;
   const grip=e.target.closest('.grip');
   if(port||grip&&!e.target.closest('button')){
@@ -597,7 +627,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();
     disconnect(selectedWire);
   }
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.matches('input,select')){e.preventDefault();$('back').click();}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.matches('input:not([type=range]),textarea,[contenteditable]')){e.preventDefault();$('back').click();}
 });
 nodeLayer.addEventListener('scroll',drawRouteLinks,true);
 window.addEventListener('resize',()=>{resizeBoard();draw();});

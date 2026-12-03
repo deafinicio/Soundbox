@@ -61,7 +61,7 @@ export function renderBoardRoutes(deviceId, routes, solved, esc, width){
   const edges=routes.map(r=>{
     const a=locations.get(r.from),b=locations.get(r.to);
     const ax=a.x+box/2,bx=b.x+box/2,from=a.y+18,to=b.y-3,mid=(from+to)/2;
-    return `<path class="stage-edge ${r.live?'live':'stopped'}" d="M${ax} ${from} C${ax} ${mid} ${bx} ${mid} ${bx} ${to}" marker-end="url(#${r.live?'live':'stopped'}-${deviceId})"><title>${esc(r.label)}${r.live?'':' · сигнал не проходить'}</title></path>`;
+    return `<path class="stage-edge ${r.live?'live':'stopped'}" d="M${ax} ${from} C${ax} ${mid} ${bx} ${mid} ${bx} ${to}" marker-end="url(#${r.live?'live':'stopped'}-${esc(deviceId)})"><title>${esc(r.label)}${r.live?'':' · сигнал не проходить'}</title></path>`;
   }).join('');
   const stages=[...locations].map(([id,p])=>{
     const port=solved.ports.get(id)?.port;
@@ -72,7 +72,7 @@ export function renderBoardRoutes(deviceId, routes, solved, esc, width){
     return `<g class="stage ${active.has(id)?'live':'stopped'}" ${physical?`data-stage-port="${esc(physical)}"`:''}><title>${esc(name)}</title><rect x="${p.x}" y="${p.y}" width="${box}" height="18" rx="4"/><text x="${p.x+5}" y="${p.y+12}">${esc(name.length>17?name.slice(0,16)+'…':name)}</text></g>`;
   }).join('');
   return `<svg class="stage-graph" role="img" aria-label="Внутрішні маршрути сигналу" viewBox="0 0 ${width} ${top-14}" width="${width}" height="${top-14}"><defs>
-    <marker id="live-${deviceId}" viewBox="0 0 7 7" refX="5" refY="3.5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L6 3.5L1 6" fill="none" stroke="#c3ed9b"/></marker>
-    <marker id="stopped-${deviceId}" viewBox="0 0 7 7" refX="5" refY="3.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1L6 3.5L1 6" fill="none" stroke="#9a8d79"/></marker>
+    <marker id="live-${esc(deviceId)}" viewBox="0 0 7 7" refX="5" refY="3.5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L6 3.5L1 6" fill="none" stroke="#c3ed9b"/></marker>
+    <marker id="stopped-${esc(deviceId)}" viewBox="0 0 7 7" refX="5" refY="3.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1L6 3.5L1 6" fill="none" stroke="#9a8d79"/></marker>
   </defs>${edges}${stages}</svg>`;
 }
