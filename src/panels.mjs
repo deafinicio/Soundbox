@@ -47,3 +47,5 @@ export function devicePanel(model){
     section('controls','Керування',[],model.controls.map(c=>c.id))
   ].filter(group=>group.ports.length||group.controls.length)};
 }
+
+export const defaultCollapsed=model=>model==='umc'?['playback','digital']:[];

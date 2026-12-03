@@ -297,3 +297,49 @@ h1,h2,h3{margin:0}
   .foot{gap:4px;padding:5px 8px}
   .viewport{touch-action:pan-x pan-y}
 }
+
+.section-body[hidden],.section-count[hidden]{display:none}
+.channel-strip .section-body{display:flex;flex:1;flex-direction:column}
+.panel-group h3:has(.section-toggle){padding:0;margin-bottom:3px}
+.section-toggle{display:flex;align-items:center;text-align:left;gap:5px;width:100%;min-height:25px;padding:3px 5px;border-radius:3px;background:#29342b;color:inherit;font:inherit}
+.section-toggle::before{content:'▾';color:var(--green)}
+.section-toggle[aria-expanded=false]::before{content:'▸'}
+.section-count{margin-left:auto;border:1px solid #71806b;border-radius:4px;padding:1px 4px;color:var(--green);font-size:11px}
+.interface .panel-sections{grid-template-columns:1fr 1fr}
+.interface .panel-sections .ports{grid-template-columns:repeat(2,minmax(0,1fr))}
+.interface .panel-sections .controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+.interface .panel-sections :is([data-panel=playback],[data-panel=digital]){grid-column:1/-1}
+.interface .panel-sections [data-panel=playback] .ports{grid-template-columns:repeat(4,minmax(0,1fr))}
+.interface .panel-sections [data-panel=digital] .ports{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+.wire.metered .line{stroke-width:var(--signal-width)}
+.wire.overload .line{stroke-dasharray:9 3 2 3}
+.wire.loop .line{stroke-dasharray:6 4}
+.wire.picked .outline{stroke:#dae7cf;stroke-width:calc(var(--signal-width,4px) + 2px)}
+.wire-reading{display:none}
+.wire-reading.visible{display:block}
+.wire-reading rect{fill:#171d19;stroke:#98aa91}
+.wire-reading text{fill:var(--paper);font:11px var(--mono)}
+
+.node.interface{width:428px}
+.interface .port small{display:none}
+.interface .channel-strip .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.interface .channel-strip .rotary{grid-column:1/-1}
+.interface .panel-sections [data-panel=main] .ports{grid-template-columns:repeat(2,minmax(0,1fr))}
+.interface :is(.panel-sections,.channel-bank) .port{min-height:26px}
+.interface .section-toggle{min-height:23px}
+@media(max-width:820px){
+  .interface :is(.panel-sections,.channel-bank) .port,.interface .section-toggle{min-height:calc(40px / var(--zoom, 1))}
+  .work .dial input{width:calc(40px / var(--zoom, 1));height:calc(40px / var(--zoom, 1));inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);}
+  .work .ctl.rotary{min-height:calc(54px / var(--zoom, 1))}
+}
+
+.interface .hardware .face{display:none}
+.interface .channel-bank{gap:3px}
+@media(min-width:821px){
+  .interface .panel-sections [data-panel=monitor] .controls{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .interface .ctl.rotary{gap:1px;padding-block:2px}
+  .interface .ctl.rotary .dial{transform:scale(.82);margin-block:-1px}
+  .interface .panel-group{padding:3px}
+  .interface .panel-sections{gap:5px}
+}
