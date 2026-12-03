@@ -24,7 +24,60 @@ const analog = new Set(['mic','line','instrument','phones','speaker']);
 export const key = (node, port) => node + '/' + port;
 export const instance = (id, model, x, y, sourceOn = true) => ({id,model,x,y,sourceOn,values:parameters(byId[model])});
 export const sourceEnabled = node => node.sourceOn ?? (node.model === 'tone' ? node.values.on ?? true : true);
-const strength = (map=new Map()) => [...map.values()].reduce((a,b)=>a+Math.abs(b),0);
+const strength = map => Math.hypot(...(map?.values()??[]));
+const compare=(a,b)=>a<b?-1:a>b?1:0;
+const edgeOrder=(a,b)=>compare(a.wire??'',b.wire??'')||compare(a.label,b.label)||compare(a.to,b.to);
+
+function cutLoops(vertices,outgoing){
+  const blocked=new Set(), loops=[], loopWires=new Set(), signatures=new Set();
+  function register(cycle){
+    const wires=[...new Set(cycle.flatMap(edge=>edge.wire?[edge.wire]:[]))].sort(compare);
+    const nodes=[...new Set(cycle.map(edge=>edge.from.split('/')[0]))].sort(compare);
+    const signature=JSON.stringify([wires,nodes]);
+    if(!signatures.has(signature)){signatures.add(signature);loops.push({wires,nodes});}
+    for(const wire of wires)loopWires.add(wire);
+  }
+  function firstCycle(){
+    const done=new Set();
+    for(const root of vertices){
+      if(done.has(root))continue;
+      const stack=[{vertex:root,next:0}];
+      const visiting=new Map([[root,0]]);
+      while(stack.length){
+        const top=stack.at(-1), edge=outgoing.get(top.vertex)?.[top.next++];
+        if(!edge){done.add(top.vertex);visiting.delete(top.vertex);stack.pop();continue;}
+        if(blocked.has(edge)||done.has(edge.to))continue;
+        if(visiting.has(edge.to)){
+          return [...stack.slice(visiting.get(edge.to)+1).map(entry=>entry.incoming),edge];
+        }
+        visiting.set(edge.to,stack.length);
+        stack.push({vertex:edge.to,next:0,incoming:edge});
+      }
+    }
+  }
+  let cycle;
+  while((cycle=firstCycle())){
+    register(cycle);
+    const cable=cycle.filter(edge=>edge.wire).sort(edgeOrder)[0];
+    blocked.add(cable??cycle.at(-1));
+  }
+  // A cable sharing an already cut branch can still belong to another loop.
+  if(blocked.size)for(const vertex of vertices)for(const edge of outgoing.get(vertex)??[]){
+    if(!edge.wire||loopWires.has(edge.wire))continue;
+    const previous=new Map([[edge.to,null]]), queue=[edge.to];
+    for(let i=0;i<queue.length&&!previous.has(edge.from);i++){
+      for(const next of outgoing.get(queue[i])??[]){
+        if(previous.has(next.to))continue;
+        previous.set(next.to,next);queue.push(next.to);
+      }
+    }
+    if(!previous.has(edge.from))continue;
+    const cycle=[edge];
+    for(let step=previous.get(edge.from);step;step=previous.get(step.from))cycle.push(step);
+    register(cycle);
+  }
+  return {blocked,loops,loopWires};
+}
 const resultText = {
   incompatible:'Штекер не підходить до гнізда.',
   inputs:'Два входи. Джерело сигналу відсутнє.',
@@ -73,7 +126,10 @@ function classify(a,b,cable) {
 }
 
 export function solve(nodes,wires) {
-  const ports=new Map(), edges=[], wireResults=[], seeds=[], power=new Map(), connected=new Map(), meter=new Map(), monitors=new Map();
+  const wireOrder=wires;
+  nodes=[...nodes].sort((a,b)=>compare(a.id,b.id));
+  wires=[...wires].sort((a,b)=>compare(a.id,b.id));
+  const ports=new Map(), edges=[], wireResults=new Map(), seeds=[], power=new Map(), connected=new Map(), meter=new Map(), monitors=new Map();
   const add=(from,to,gain,label,meta={})=>edges.push({from,to,gain,label,...meta});
   for(const node of nodes) {
     power.set(node.id,new Set());
@@ -122,7 +178,7 @@ export function solve(nodes,wires) {
       const gain=result.code==='mismatch'&&source.port.signal==='instrument' ? .56 : 1;
       add(from,to,gain,'Кабель '+cables[wire.type].label,{wire:wire.id,ports:[from,to]});
     }
-    wireResults.push({...wire,code:result.code,description:resultText[result.code]});
+    wireResults.set(wire,{...wire,code:result.code,description:resultText[result.code]});
   }
   for(const node of nodes) {
     const model=byId[node.model];
@@ -144,21 +200,12 @@ export function solve(nodes,wires) {
     if(!outgoing.has(edge.from)) outgoing.set(edge.from,[]);
     outgoing.get(edge.from).push(edge);
   }
-  const temporary=new Set(), done=new Set(), blocked=new Set();
-  function visit(v) {
-    if(done.has(v)) return;
-    temporary.add(v);
-    for(const edge of outgoing.get(v)??[]) {
-      if(temporary.has(edge.to)) blocked.add(edge);
-      else visit(edge.to);
-    }
-    temporary.delete(v);
-    done.add(v);
-  }
-  for(const v of vertices) visit(v);
-  const indegree=new Map([...vertices].map(v=>[v,0]));
+  const sortedVertices=[...vertices].sort(compare);
+  for(const list of outgoing.values())list.sort(edgeOrder);
+  const {blocked,loops,loopWires}=cutLoops(sortedVertices,outgoing);
+  const indegree=new Map(sortedVertices.map(v=>[v,0]));
   for(const e of edges) if(e.gain>0&&!blocked.has(e)) indegree.set(e.to,indegree.get(e.to)+1);
-  const order=[...vertices].filter(v=>indegree.get(v)===0);
+  const order=sortedVertices.filter(v=>indegree.get(v)===0);
   function at(v) {
     if(!meter.has(v)) meter.set(v,new Map());
     return meter.get(v);
@@ -169,12 +216,13 @@ export function solve(nodes,wires) {
   for(const vertex of order) {
     for(const edge of outgoing.get(vertex)??[]) {
       if(blocked.has(edge)) continue;
-      let level=0;
+      let power=0;
       for(const [id,value] of at(vertex)) {
         const contribution=value*edge.gain;
-        level+=contribution;
+        power+=contribution**2;
         at(edge.to).set(id,Math.min(32,(at(edge.to).get(id)??0)+contribution));
       }
+      const level=Math.sqrt(power);
       if(level>0){
         transfers.set(edge,level);
         if(edge.wire){
@@ -193,13 +241,16 @@ export function solve(nodes,wires) {
   }
   return {
     edges,ports,meter,seeds,monitors,transfers,
-    level:id=>strength(meter.get(id)), feedback:[...blocked],
-    wires:wireResults.map(w=>{
+    level:id=>strength(meter.get(id)), feedback:[...blocked],loops,
+    wires:wireOrder.map(wire=>{
+      const w=wireResults.get(wire);
       const good=['analog','usb','mismatch','stream','midi','midiUsb'].includes(w.code);
       const shorted=w.code==='danger';
       const flows=wireFlows.get(w.id)??[];
       const level=Math.max(0,...flows.map(flow=>flow.level));
-      return {...w,flows,level,state:shorted?'danger':good?(w.code==='mismatch'||level>=1?'warn':level>0?'signal':'idle'):'error'};
+      const loop=loopWires.has(w.id);
+      const description=loop?[w.description,'Замкнений сигнальний маршрут.'].filter(Boolean).join(' '):w.description;
+      return {...w,flows,level,loop,description,state:shorted?'danger':good?(loop||w.code==='mismatch'||level>=1?'warn':level>0?'signal':'idle'):'error'};
     })
   };
 }
