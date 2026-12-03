@@ -21,7 +21,18 @@ function load(){
 }
 let state=load(), resolved, selected=state.nodes.some(n=>n.id==='interface')?'interface':state.nodes[0]?.id;
 let xray=false, origin=null, gesture=null, preview=null, selectedWire=null, context=null, master=null;
-let zoom=window.innerWidth>=1000&&window.innerWidth<1550 ? .85 : 1;
+const mobile=matchMedia('(max-width: 820px)');
+const nav=document.querySelector('.mobile-nav');
+let zoom=mobile.matches?.65:window.innerWidth<1550?.85:1;
+function showView(view){
+  document.querySelector('.layout').dataset.view=view;
+  for(const button of nav.querySelectorAll('button'))button.setAttribute('aria-pressed',button.getAttribute('aria-controls')===view);
+  if(view==='work'&&resolved){resizeBoard();draw();}
+}
+nav.onclick=e=>{
+  const button=e.target.closest('button');
+  if(button)showView(button.getAttribute('aria-controls'));
+};
 const undo=[], voices=new Map(), portEls=new Map(), nodeEls=new Map();
 const openGroups=new Set();
 const catalogCategory={
@@ -126,11 +137,12 @@ function positionNodes(lastPanel){
 }
 function resizeBoard(lastPanel){
   positionNodes(lastPanel);
-  const minimumX=Math.max(1035,viewport.clientWidth/zoom);
+  const minimumX=Math.max(mobile.matches?0:1035,viewport.clientWidth/zoom);
   const minimumY=Math.max(700,viewport.clientHeight/zoom);
   board.style.width=Math.max(minimumX,...state.nodes.map(n=>(nodeEls.get(n.id)?.offsetLeft??n.x)+(nodeEls.get(n.id)?.offsetWidth||290)+55))+'px';
   board.style.height=Math.max(minimumY,...state.nodes.map(n=>(nodeEls.get(n.id)?.offsetTop??n.y)+(nodeEls.get(n.id)?.offsetHeight||180)+55))+'px';
   board.style.transform='scale('+zoom+')';
+  board.style.setProperty('--zoom',zoom);
   $('canvas-size').style.width=board.offsetWidth*zoom+'px';
   $('canvas-size').style.height=board.offsetHeight*zoom+'px';
   $('zoom-value').textContent=Math.round(zoom*100)+'%';
@@ -166,7 +178,7 @@ function cableFlow(w){
     if(!from||!to)return '';
     const g=cableGeometry(from,to,w.flows.length>1?(i===0?-10:10):0);
     const arrow='<path d="M-5 -4L2 0L-5 4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
-    return `<g class="cable-flow ${w.id===selectedWire?'picked-flow':''}" style="${meterStyle(flow.level)}" data-flow-from="${esc(flow.from)}" data-flow-to="${esc(flow.to)}">
+    return `<g class="cable-flow ${w.id===selectedWire?'picked-flow':''}" style="${meterStyle(flow.level)}" data-cable="${w.id}" data-flow-from="${esc(flow.from)}" data-flow-to="${esc(flow.to)}">
       <path class="flow-track" d="${g.path}"/>
       <g class="flow-arrow" transform="translate(${g.x} ${g.y}) rotate(${g.angle})">${arrow}</g>
       <g class="flow-arrow moving">${arrow}<animateMotion dur="1.8s" repeatCount="indefinite" rotate="auto" path="${g.path}"/></g>
@@ -199,6 +211,28 @@ function drawRouteLinks(){
   }
   $('route-links').innerHTML=links.join('')+(xray?resolved.wires.map(cableFlow).join(''):'');
 }
+let hovered=null;
+function focusWires(){
+  const focused=document.activeElement;
+  const target=hovered??focused?.dataset.wire??focused?.dataset.port;
+  const active=new Set(resolved.wires.filter(w=>[w.id,w.a,w.b].includes(target)).map(w=>w.id));
+  board.classList.toggle('focus-wire',active.size>0);
+  for(const el of board.querySelectorAll('[data-cable]'))el.classList.toggle('focused-wire',active.has(el.dataset.cable));
+}
+board.addEventListener('pointerover',e=>{
+  hovered=e.target.closest('[data-wire],[data-port]')?.dataset;
+  hovered=hovered?.wire??hovered?.port??null;
+  focusWires();
+});
+board.addEventListener('pointerleave',()=>{hovered=null;focusWires();});
+board.addEventListener('focusin',focusWires);
+board.addEventListener('focusout',()=>queueMicrotask(focusWires));
+wireSvg.addEventListener('keydown',e=>{
+  if(e.target.dataset.wire&&['Enter',' '].includes(e.key)){
+    e.preventDefault();
+    selectCable(e.target.dataset.wire);
+  }
+});
 function drawCables(){
   const hits=[],front=[],plugs=[];
   for(const wire of resolved.wires){
@@ -207,12 +241,12 @@ function drawCables(){
     const {path,startAngle,endAngle}=cableGeometry(a,b);
     const picked=wire.id===selectedWire?'picked':'';
     const color=cables[wire.type].color;
-    hits.push(`<path class="hit" pathLength="100" d="${path}" data-wire="${wire.id}"/>`);
+    hits.push(`<path class="hit" pathLength="100" d="${path}" data-wire="${wire.id}" role="button" tabindex="0" aria-label="${esc(portLabel(wire.a)+' ↔ '+portLabel(wire.b))}"/>`);
     front.push(`<g class="wire ${wire.state} ${picked}${wire.level>0?' metered':''}" style="--wire:${color};${meterStyle(wire.level)}" data-cable="${wire.id}">
       <path class="outline" d="${path}"/><path class="line" d="${path}"/>
     </g>`);
     for(const [port,point,angle] of [[wire.a,a,startAngle],[wire.b,b,endAngle]]){
-      plugs.push(`<g class="cable-plug ${wire.state} ${picked}" style="--wire:${color}" data-plug-port="${esc(port)}" transform="translate(${point.x} ${point.y}) rotate(${angle})">
+      plugs.push(`<g class="cable-plug ${wire.state} ${picked}" style="--wire:${color}" data-plug-port="${esc(port)}" data-cable="${wire.id}" transform="translate(${point.x} ${point.y}) rotate(${angle})">
         <circle r="6.2"/><rect x="-1" y="-3.6" width="14" height="7.2" rx="2.5"/><path d="M4 -2.5V2.5 M7 -2.5V2.5"/>
       </g>`);
     }
@@ -220,8 +254,12 @@ function drawCables(){
   }
   const start=origin&&jack(origin);
   if(start&&preview)front.push(`<path class="preview" d="${cableGeometry(start,preview).path}"/>`);
+  const focused=wireSvg.contains(document.activeElement)?document.activeElement.dataset.wire:null;
   wireSvg.innerHTML=hits.join('');
-  $('cable-front').innerHTML=front.join('')+plugs.join('');
+  if(focused)[...wireSvg.querySelectorAll('.hit')].find(hit=>hit.dataset.wire===focused)?.focus({preventScroll:true});
+  $('cable-front').innerHTML=front.join('');
+  $('plugs').innerHTML=plugs.join('');
+  focusWires();
 }
 function draw(){
   for(const [id,el] of portEls) {
@@ -280,6 +318,7 @@ function update(rebuild=false){
 function change(fn,rebuild=true){remember();fn();update(rebuild);}
 function addDevice(model){
   if(!byId[model])return;
+  if(mobile.matches)showView('work');
   change(()=>{
     selected=unique();
     selectedWire=null;
@@ -349,9 +388,38 @@ $('audio').addEventListener('click',async()=>{
     $('audio').setAttribute('aria-pressed','true');updateAudio();status('Прослуховування увімкнено. Подай сигнал на навушники, колонку або ATEM.');
   }catch{context=null;voices.clear();status('Браузер не зміг увімкнути тестовий звук.');}
 });
-for(const [id,offset] of [['zoom-in',.1],['zoom-out',-.1]]) $(id).onclick=()=>{
-  zoom=Math.max(.45,Math.min(1.5,zoom+offset));resizeBoard();draw();
-};
+function setZoom(value,x=viewport.clientWidth/2,y=viewport.clientHeight/2,anchor){
+  const at=anchor??{x:(viewport.scrollLeft+x)/zoom,y:(viewport.scrollTop+y)/zoom};
+  zoom=Math.max(.45,Math.min(1.5,value));
+  resizeBoard();
+  viewport.scrollLeft=at.x*zoom-x;
+  viewport.scrollTop=at.y*zoom-y;
+  draw();
+}
+for(const [id,offset] of [['zoom-in',.1],['zoom-out',-.1]]) $(id).onclick=()=>setZoom(zoom+offset);
+
+let pinch=null;
+function touchPair(touches){
+  const [a,b]=touches;
+  const rect=viewport.getBoundingClientRect();
+  return {x:(a.clientX+b.clientX)/2-rect.left,y:(a.clientY+b.clientY)/2-rect.top,
+    distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+}
+viewport.addEventListener('touchstart',e=>{
+  if(e.touches.length!==2)return;
+  if(e.cancelable)e.preventDefault();
+  gesture=null;origin=null;preview=null;
+  const {x,y,distance}=touchPair(e.touches);
+  pinch={scale:zoom,distance:Math.max(1,distance),at:{x:(viewport.scrollLeft+x)/zoom,y:(viewport.scrollTop+y)/zoom}};
+},{passive:false});
+viewport.addEventListener('touchmove',e=>{
+  if(!pinch||e.touches.length!==2)return;
+  if(e.cancelable)e.preventDefault();
+  const {x,y,distance}=touchPair(e.touches);
+  setZoom(pinch.scale*distance/pinch.distance,x,y,pinch.at);
+},{passive:false});
+for(const event of ['touchend','touchcancel'])viewport.addEventListener(event,()=>{pinch=null;});
+
 $('search').addEventListener('input',inventory);
 $('devices').addEventListener('click',e=>{
   const group=e.target.closest('summary')?.parentElement;
@@ -451,6 +519,7 @@ nodeLayer.onclick=e=>{
     draw();
     inspector();
     updateAudio();
+    if(mobile.matches)showView('inspector');
     const heading=$('inspector-title');
     heading.focus({preventScroll:true});
     heading.scrollIntoView({block:'nearest',inline:'nearest'});
