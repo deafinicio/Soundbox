@@ -31,7 +31,20 @@ nav.onclick=e=>{
   if(button)showView(button.getAttribute('aria-controls'));
 };
 const undo=[], voices=new Map(), portEls=new Map(), nodeEls=new Map();
-const openGroups=new Set();
+const openGroups=new Set(), jackPositions=new Map();
+let boxes=new Map(), dimensions=null;
+const frames=new Set();
+let frame=0;
+function schedule(fn){
+  frames.add(fn);
+  if(frame)return;
+  frame=requestAnimationFrame(()=>{
+    frame=0;
+    const operations=[...frames];
+    frames.clear();
+    for(const operation of operations)operation();
+  });
+}
 const catalogCategory={
   'Джерела':'Джерела та інструменти','Інструменти':'Джерела та інструменти','Інструменти й DJ':'Джерела та інструменти',
   'Акустика':'Підсилювачі та акустика','Підсилювачі':'Підсилювачі та акустика','Моніторинг':'Підсилювачі та акустика'
@@ -39,7 +52,16 @@ const catalogCategory={
 const esc = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const unique=()=>crypto.randomUUID?.()??String(Date.now())+Math.random().toString(36).slice(2);
 const status=text=>$('status').textContent=text;
-const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));}catch{}};
+let saveTimer=0, savedState;
+function flushSave(){
+  clearTimeout(saveTimer);saveTimer=0;
+  const value=JSON.stringify(state);
+  if(value===savedState)return;
+  try{localStorage.setItem(storageKey,value);savedState=value;}catch{}
+}
+function persist(){clearTimeout(saveTimer);saveTimer=setTimeout(flushSave,300);}
+window.addEventListener('pagehide',flushSave);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushSave();});
 let controlEdit=null;
 function record(snapshot){
   if(snapshot===JSON.stringify(state))return;
@@ -108,6 +130,7 @@ function panelMarkup(node,model,panel){
   return inputFirst?blocks+bank:bank+blocks;
 }
 function renderNodes(lastPanel){
+  dimensions=null;jackPositions.clear();
   portEls.clear();nodeEls.clear();
   nodeLayer.innerHTML=state.nodes.map(node=>{
     const d=byId[node.model];
@@ -125,6 +148,9 @@ function renderNodes(lastPanel){
   nodeLayer.querySelectorAll('[data-node]').forEach(el=>nodeEls.set(el.dataset.node,el));
   resizeBoard(lastPanel);
 }
+function panelSizes(){
+  return new Map([...nodeEls].map(([id,el])=>[id,{width:el.offsetWidth,height:el.offsetHeight}]));
+}
 function positionNodes(lastPanel){
   const dragged=gesture?.requested?gesture.node:null;
   const last=dragged??lastPanel;
@@ -135,11 +161,14 @@ function positionNodes(lastPanel){
     return a.y-b.y||a.x-b.x;
   });
   const occupied=[];
+  const sizes=gesture?.sizes??(dimensions??=panelSizes());
+  boxes=new Map();
   for(const node of panels){
     const el=nodeEls.get(node.id);
     if(!el)continue;
     const preferred=node.id===dragged?gesture.requested:node;
-    const box=placePanel({x:preferred.x,y:preferred.y,width:el.offsetWidth,height:el.offsetHeight},occupied);
+    const box=placePanel({...sizes.get(node.id),x:preferred.x,y:preferred.y},occupied);
+    boxes.set(node.id,box);
     el.style.left=box.x+'px';
     el.style.top=box.y+'px';
     occupied.push(box);
@@ -152,27 +181,37 @@ function positionNodes(lastPanel){
   }
 }
 function resizeBoard(lastPanel){
+  jackPositions.clear();
+  const {clientWidth,clientHeight}=viewport;
+  if(!clientWidth)return;
   positionNodes(lastPanel);
-  const minimumX=Math.max(mobile.matches?0:1035,viewport.clientWidth/zoom);
-  const minimumY=Math.max(700,viewport.clientHeight/zoom);
-  board.style.width=Math.max(minimumX,...state.nodes.map(n=>(nodeEls.get(n.id)?.offsetLeft??n.x)+(nodeEls.get(n.id)?.offsetWidth||290)+55))+'px';
-  board.style.height=Math.max(minimumY,...state.nodes.map(n=>(nodeEls.get(n.id)?.offsetTop??n.y)+(nodeEls.get(n.id)?.offsetHeight||180)+55))+'px';
+  const minimumX=Math.max(mobile.matches?0:1035,clientWidth/zoom);
+  const minimumY=Math.max(mobile.matches?clientHeight/zoom:700,clientHeight/zoom);
+  const width=Math.max(minimumX,...[...boxes.values()].map(box=>box.x+box.width+55));
+  const height=Math.max(minimumY,...[...boxes.values()].map(box=>box.y+box.height+55));
+  board.style.width=width+'px';
+  board.style.height=height+'px';
   board.style.transform='scale('+zoom+')';
   board.style.setProperty('--zoom',zoom);
-  $('canvas-size').style.width=board.offsetWidth*zoom+'px';
-  $('canvas-size').style.height=board.offsetHeight*zoom+'px';
+  $('canvas-size').style.width=width*zoom+'px';
+  $('canvas-size').style.height=height*zoom+'px';
   $('zoom-value').textContent=Math.round(zoom*100)+'%';
 }
 const point=(x,y)=>{const r=board.getBoundingClientRect();return {x:(x-r.left)/zoom,y:(y-r.top)/zoom};};
-function jack(port){
+function jack(port,boardRect){
+  if(jackPositions.has(port))return jackPositions.get(port);
+  boardRect??=board.getBoundingClientRect();
   const button=portEls.get(port);
   if(!button)return null;
   const collapsed=button.closest('[hidden]');
   const el=collapsed?button.closest('.panel-group').querySelector('.section-toggle'):button.querySelector('i');
-  if(!el?.getClientRects().length)return null;
+  if(!el)return null;
   const r=el.getBoundingClientRect();
+  if(!r.width||!r.height)return null;
   const centerX=collapsed?r.left+r.width*.65:r.left+r.width/2;
-  return point(centerX,r.top+r.height/2);
+  const location={x:(centerX-boardRect.left)/zoom,y:(r.top+r.height/2-boardRect.top)/zoom};
+  jackPositions.set(port,location);
+  return location;
 }
 function cableGeometry(a,b,offset=0){
   const pull=Math.max(40,Math.abs(b.x-a.x)*.44);
@@ -192,9 +231,9 @@ function meterStyle(level){
   const meter=cableMeter(level);
   return `--signal-color:${meter.color};--signal-glow:${meter.glow}px;--signal-opacity:${meter.opacity};--signal-width:${meter.width}px;`;
 }
-function cableFlow(w){
+function cableFlow(w,rect){
   return w.flows.map((flow,i)=>{
-    const from=jack(flow.from),to=jack(flow.to);
+    const from=jack(flow.from,rect),to=jack(flow.to,rect);
     if(!from||!to)return '';
     const g=cableGeometry(from,to,w.flows.length>1?(i===0?-10:10):0);
     const arrow='<path d="M-5 -4L2 0L-5 4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
@@ -207,16 +246,18 @@ function cableFlow(w){
   }).join('');
 }
 function prepareBoardRoutes(){
+  let changed=board.classList.contains('xray-on')!==xray;
   board.classList.toggle('xray-on',xray);
   for(const [id,el] of nodeEls){
     const tray=el.querySelector('.node-xray');
-    if(!xray){tray.replaceChildren();continue;}
+    if(!xray){if(tray.firstChild){tray.replaceChildren();changed=true;}continue;}
     const routes=boardRoutes(id,resolved);
-    tray.innerHTML='<h3>Внутрішній тракт</h3>'+renderBoardRoutes(id,routes,resolved,esc,el.offsetWidth-16);
+    const markup='<h3>Внутрішній тракт</h3>'+renderBoardRoutes(id,routes,resolved,esc,(dimensions?.get(id)?.width??el.offsetWidth)-16);
+    if(markup!==tray.dataset.markup||!tray.firstChild){tray.innerHTML=markup;tray.dataset.markup=markup;changed=true;}
   }
-  resizeBoard();
+  if(changed){dimensions=null;resizeBoard();}
 }
-function drawRouteLinks(){
+function drawRouteLinks(rect){
   const focused=!selectedWire&&nodeEls.get(selected);
   const links=[];
   if(xray&&focused){
@@ -229,7 +270,7 @@ function drawRouteLinks(){
       links.push(`<path d="M${from.x} ${from.y} H${rail} V${to.y-4} H${to.x} V${to.y}"/>`);
     }
   }
-  $('route-links').innerHTML=links.join('')+(xray?resolved.wires.map(cableFlow).join(''):'');
+  $('route-links').innerHTML=links.join('')+(xray?resolved.wires.map(wire=>cableFlow(wire,rect)).join(''):'');
 }
 let hovered=null;
 function focusWires(){
@@ -254,10 +295,10 @@ wireSvg.addEventListener('keydown',e=>{
     selectCable(e.target.dataset.wire);
   }
 });
-function drawCables(){
+function drawCables(rect){
   const hits=[],front=[],plugs=[],labels=[];
   for(const wire of resolved.wires){
-    const a=jack(wire.a),b=jack(wire.b);
+    const a=jack(wire.a,rect),b=jack(wire.b,rect);
     if(!a||!b)continue;
     const {path,x,y,startAngle,endAngle}=cableGeometry(a,b);
     const picked=wire.id===selectedWire?'picked':'';
@@ -278,7 +319,7 @@ function drawCables(){
     }
     if(wire.state==='danger')plugs.push(`<circle class="fault" cx="${b.x}" cy="${b.y}" r="12"/>`);
   }
-  const start=origin&&jack(origin);
+  const start=origin&&jack(origin,rect);
   if(start&&preview)front.push(`<path class="preview" d="${cableGeometry(start,preview).path}"/>`);
   const focused=wireSvg.contains(document.activeElement)?document.activeElement.dataset.wire:null;
   wireSvg.innerHTML=hits.join('');
@@ -306,8 +347,9 @@ function draw(){
     el.querySelector('[data-inspect]').setAttribute('aria-pressed',id===selected&&!selectedWire);
     el.querySelector('.lamp').classList.toggle('live',[...resolved.meter].some(([p,m])=>p.startsWith(id+'/')&&m.size>0));
   }
-  drawCables();
-  drawRouteLinks();
+  const rect=board.getBoundingClientRect();
+  drawCables(rect);
+  drawRouteLinks(rect);
   $('disconnect').disabled=!selectedWire;
   $('counts').textContent=`${state.nodes.length} приладів · ${state.wires.length} кабелів`;
 }
@@ -343,11 +385,31 @@ function inspector(){
   $('diagnostics').innerHTML=findings.join('')||'<p>Проблем у поточній комутації не виявлено.</p>';
 }
 
-function update(rebuild=false){
+let inspectorAt=0, inspectorTimer=0;
+function renderInspector(){
+  clearTimeout(inspectorTimer);inspectorTimer=0;
+  inspectorAt=performance.now();
+  inspector();
+}
+function scheduleInspector(){
+  if(inspectorTimer)return;
+  inspectorTimer=setTimeout(renderInspector,Math.max(0,100-(performance.now()-inspectorAt)));
+}
+function refresh(){
+  if(xray)prepareBoardRoutes();
+  draw();
+  scheduleInspector();
+  updateAudio();
+}
+function update(rebuild=false,interactive=false){
   if(rebuild)renderNodes();
   resolved=solve(state.nodes,state.wires);
-  if(xray)prepareBoardRoutes();
-  draw();inspector();updateAudio();persist();
+  if(interactive)schedule(refresh);
+  else{
+    refresh();
+    renderInspector();
+  }
+  persist();
 }
 function change(fn,rebuild=true){
   controlEdit=null;
@@ -405,13 +467,20 @@ function connect(a,b){
     status(message+previous[0]+'. ↶ повертає попередній стан.');
   }else status(result.description??'Кабель під’єднано.');
 }
+function releaseVoice(voice,now){
+  const {osc,gain}=voice;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setTargetAtTime(0,now,.02);
+  osc.addEventListener('ended',()=>{osc.disconnect();gain.disconnect();},{once:true});
+  osc.stop(now+.1);
+}
 function updateAudio(){
   if(!context)return;
   const sinks=resolved.monitors.has(selected)?[resolved.monitors.get(selected)]:[...resolved.monitors.values()];
   const mix=new Map();
   for(const sink of sinks)for(const [id,v] of resolved.meter.get(sink)??[])mix.set(id,Math.max(v,mix.get(id)??0));
   const active=new Set(resolved.seeds.map(s=>s.id));
-  for(const [id,voice] of voices)if(!active.has(id)){voice.osc.stop();voices.delete(id);}
+  for(const [id,voice] of voices)if(!active.has(id)){releaseVoice(voice,context.currentTime);voices.delete(id);}
   for(const s of resolved.seeds){
     if(!voices.has(s.id)){
       const osc=context.createOscillator(), gain=context.createGain();
@@ -424,17 +493,40 @@ function updateAudio(){
 }
 $('audio').addEventListener('click',async()=>{
   if(context){
-    const closing=context;context=null;voices.clear();await closing.close();
-    $('audio').setAttribute('aria-pressed','false');status('Прослуховування вимкнено. Сигнали на полотні продовжують надходити.');return;
+    const closing=context, now=closing.currentTime;
+    master.gain.setTargetAtTime(0,now,.02);
+    for(const voice of voices.values())releaseVoice(voice,now);
+    context=null;master=null;voices.clear();
+    $('audio').setAttribute('aria-pressed','false');
+    status('Прослуховування вимкнено. Сигнали на полотні продовжують надходити.');
+    setTimeout(()=>{closing.close().catch(()=>{});},100);
+    return;
   }
+  let opening;
   try{
-    context=new AudioContext();master=context.createGain();master.gain.value=.35;master.connect(context.destination);await context.resume();
-    $('audio').setAttribute('aria-pressed','true');updateAudio();status('Прослуховування увімкнено. Подай сигнал на навушники, колонку або ATEM.');
-  }catch{context=null;voices.clear();status('Браузер не зміг увімкнути тестовий звук.');}
+    opening=new AudioContext();
+    const compressor=opening.createDynamicsCompressor();
+    for(const [name,value] of Object.entries({threshold:-18,knee:6,ratio:12,attack:.003,release:.25})){
+      compressor[name].value=value;
+    }
+    context=opening;
+    master=context.createGain();master.gain.value=0;
+    master.connect(compressor).connect(context.destination);
+    await context.resume();
+    if(context!==opening)return;
+    master.gain.setTargetAtTime(.35,context.currentTime,.02);
+    $('audio').setAttribute('aria-pressed','true');updateAudio();
+    status('Прослуховування увімкнено. Подай сигнал на навушники, колонку або ATEM.');
+  }catch{
+    if(opening&&opening.state!=='closed')opening.close().catch(()=>{});
+    if(context===opening){context=null;master=null;voices.clear();}
+    status('Браузер не зміг увімкнути тестовий звук.');
+  }
 });
 function setZoom(value,x=viewport.clientWidth/2,y=viewport.clientHeight/2,anchor){
   const at=anchor??{x:(viewport.scrollLeft+x)/zoom,y:(viewport.scrollTop+y)/zoom};
   zoom=Math.max(.45,Math.min(1.5,value));
+  dimensions=null;
   resizeBoard();
   viewport.scrollLeft=at.x*zoom-x;
   viewport.scrollTop=at.y*zoom-y;
@@ -527,7 +619,7 @@ board.addEventListener('click',e=>{
   const hit=[...wireSvg.querySelectorAll('.hit')].reverse().find(path=>path.isPointInStroke(cursor));
   if(hit)selectCable(hit.dataset.wire);
 });
-function applyControl(el){
+function applyControl(el,interactive=false){
   const node=state.nodes.find(n=>n.id===el.closest('[data-node]').dataset.node);
   const id=el.dataset.ctrl,c=byId[node.model].controls.find(c=>c.id===id);
   selected=node.id;selectedWire=null;
@@ -540,7 +632,7 @@ function applyControl(el){
     if(!c.fader)el.parentElement.style.setProperty('--turn',((v-c.min)/(c.max-c.min)*270-135)+'deg');
     el.closest('label').querySelector('output').textContent=v+' '+c.unit;
   }
-  update();
+  update(false,interactive);
 }
 nodeLayer.onclick=e=>{
   const section=e.target.closest('[data-section]');
@@ -553,7 +645,7 @@ nodeLayer.onclick=e=>{
       node.collapsed=[...collapsed];
       section.setAttribute('aria-expanded',!collapsed.has(id));
       document.getElementById(section.getAttribute('aria-controls')).hidden=collapsed.has(id);
-      resizeBoard(node.id);
+      dimensions=null;resizeBoard(node.id);
     },false);
     return;
   }
@@ -598,7 +690,7 @@ nodeLayer.addEventListener('input',e=>{
   const now=performance.now();
   const before=!controlEdit.last?controlEdit.before:JSON.stringify(state);
   const first=!controlEdit.last||now-controlEdit.last>=500;
-  applyControl(el);
+  applyControl(el,true);
   if(before===JSON.stringify(state))return;
   if(first)record(before);
   controlEdit.last=now;
@@ -611,31 +703,32 @@ nodeLayer.addEventListener('pointerdown',e=>{
   const port=e.target.closest('[data-port]')?.dataset.port;
   const grip=e.target.closest('.grip');
   if(port||grip&&!e.target.closest('button')){
-    gesture={id:e.pointerId,from:port,prev:origin,x:e.clientX,y:e.clientY,node:item.dataset.node,moved:false};
+    gesture={id:e.pointerId,from:port,prev:origin,x:e.clientX,y:e.clientY,node:item.dataset.node,moved:false,sizes:port?null:panelSizes()};
     if(port){origin=port;preview=point(e.clientX,e.clientY);draw();}
     e.preventDefault();board.setPointerCapture(e.pointerId);
   }
 });
+function moveGesture(){
+  if(!gesture?.moved)return;
+  if(gesture.from)preview=point(gesture.cursor.x,gesture.cursor.y);
+  else resizeBoard();
+  draw();
+}
 board.addEventListener('pointermove',e=>{
   if(!gesture||gesture.id!==e.pointerId)return;
   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
   if(!gesture.moved&&Math.hypot(dx,dy)<5)return;
   if(!gesture.moved){
     gesture.moved=true;
-    if(!gesture.from){
-      const el=nodeEls.get(gesture.node);
-      gesture.start={x:el.offsetLeft,y:el.offsetTop};
-    }
+    if(!gesture.from)gesture.start=boxes.get(gesture.node);
   }
-  if(gesture.from)preview=point(e.clientX,e.clientY);
-  else{
-    gesture.requested={x:gesture.start.x+dx/zoom,y:gesture.start.y+dy/zoom};
-    resizeBoard();
-  }
-  draw();
+  if(gesture.from)gesture.cursor={x:e.clientX,y:e.clientY};
+  else gesture.requested={x:gesture.start.x+dx/zoom,y:gesture.start.y+dy/zoom};
+  schedule(moveGesture);
 });
 board.addEventListener('pointerup',e=>{
   if(!gesture||gesture.id!==e.pointerId)return;
+  if(gesture.requested)resizeBoard();
   const g=gesture;gesture=null;preview=null;
   const target=document.elementsFromPoint(e.clientX,e.clientY).map(el=>el.closest('[data-port]')).find(Boolean)?.dataset.port;
   if(g.from){
@@ -670,6 +763,7 @@ document.addEventListener('keydown',e=>{
   }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.matches('input:not([type=range]),textarea,[contenteditable]')){e.preventDefault();$('back').click();}
 });
-nodeLayer.addEventListener('scroll',drawRouteLinks,true);
-window.addEventListener('resize',()=>{resizeBoard();draw();});
+nodeLayer.addEventListener('scroll',()=>{jackPositions.clear();schedule(draw);},true);
+function resizeAndDraw(){dimensions=null;resizeBoard();draw();}
+window.addEventListener('resize',()=>schedule(resizeAndDraw));
 inventory();update(true);
