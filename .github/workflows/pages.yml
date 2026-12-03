@@ -3,6 +3,8 @@ name: Deploy Soundbox to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main, "soundbox-v11/**"]
   workflow_dispatch:
 
 concurrency:
@@ -10,7 +12,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,6 +39,9 @@ jobs:
           mkdir _site
           cp index.html .nojekyll _site/
           cp -R src _site/src
+          version="${GITHUB_SHA::8}"
+          sed -i -E "s@(src/[^\" ]+\.(mjs|css))\"@\1?v=${version}\"@g" _site/index.html
+          find _site/src -name '*.mjs' -exec sed -i -E "s@(from ['\"]\./[^'\"]+\.mjs)(['\"])@\1?v=${version}\2@g" {} +
       - id: artifact
         run: echo "name=github-pages-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
@@ -33,6 +50,7 @@ jobs:
           path: _site
 
   deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
