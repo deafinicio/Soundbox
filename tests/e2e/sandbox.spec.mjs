@@ -97,13 +97,13 @@ for(const [width,height] of [[390,844],[360,740]])test(`mobile tabs and touch ta
 test('text stays at 11 CSS pixels or larger across all equipment',async({page})=>{
   await open(page);
   await page.locator('#xray').click();
-  await page.evaluate(async()=>{
+  const nodes=await page.evaluate(async()=>{
     const [{devices},{instance}]=await Promise.all([import('/src/devices.mjs'),import('/src/engine.mjs')]);
-    const nodes=devices.map((model,i)=>instance('model'+i,model.id,30+(i%8)*900,35+Math.floor(i/8)*1800));
-    localStorage.setItem('soundbox-patch-2',JSON.stringify({nodes,wires:[]}));
+    return devices.map((model,i)=>instance('model'+i,model.id,30+(i%8)*900,35+Math.floor(i/8)*1800));
   });
+  await page.addInitScript(patch=>localStorage.setItem('soundbox-patch-2',JSON.stringify(patch)),{nodes,wires:[]});
   await page.reload();
-  await expect(page.locator('.node').last()).toBeAttached();
+  await expect(page.locator('.node')).toHaveCount(nodes.length);
   await page.locator('#xray').click();
   const small=await page.evaluate(()=>{
     const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
