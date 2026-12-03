@@ -219,7 +219,7 @@ h1,h2,h3{margin:0}
 .xray-on .wire.metered:not(.picked) .line{opacity:.42;filter:none}
 .cable-flow .flow-track{stroke:var(--signal-color);opacity:var(--signal-opacity);filter:drop-shadow(0 0 var(--signal-glow) var(--signal-color))}
 .cable-flow .flow-arrow{stroke:var(--signal-color);opacity:var(--signal-opacity)}
-.inspector .cable-reading{color:var(--signal-color,var(--muted))}
+.inspector .cable-reading{color:var(--paper);border-left:3px solid var(--signal-color,var(--muted));padding-inline-start:8px}
 
 
 .node.console{width:666px}
@@ -275,7 +275,7 @@ h1,h2,h3{margin:0}
 .hit:focus-visible{stroke:#eff1e9;stroke-opacity:.45}
 #board.focus-wire :is(.wire,.cable-plug,.cable-flow):not(.focused-wire,.picked,.picked-flow){opacity:.25}
 #board.focus-wire :is(.wire,.cable-plug,.cable-flow).focused-wire,
-.wire.picked .line{opacity:1}
+.wire.picked .line,#board.focus-wire .wire.focused-wire .line{opacity:1}
 .mobile-nav{display:none}
 @media(max-width:820px){
   body{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
@@ -342,4 +342,12 @@ h1,h2,h3{margin:0}
   .interface .ctl.rotary .dial{transform:scale(.82);margin-block:-1px}
   .interface .panel-group{padding:3px}
   .interface .panel-sections{gap:5px}
+}
+
+@media(max-width:820px){
+  .interface .hardware{padding:5px}
+  .interface .panel-group{padding:2px}
+  .interface .panel-sections{gap:4px}
+  .interface .panel-group .controls{padding-top:2px;gap:2px}
+  .interface .panel-group .ports+.controls{margin-top:2px}
 }
