@@ -46,9 +46,9 @@ export function renderBoardRoutes(deviceId, routes, solved, esc, width){
   }
   const active=new Set(routes.filter(r=>r.live).flatMap(r=>[r.from,r.to]));
   const locations=new Map();
-  const slots=Math.max(2,Math.floor(width/95));
+  const slots=Math.max(1,Math.floor(width/120));
   const step=width/slots;
-  const box=Math.min(106,step-9);
+  const box=Math.min(128,step-9);
   let top=7;
   for(const [,items] of [...columns].sort(([a],[b])=>a-b)){
     const count=Math.min(slots,items.length);

@@ -10,7 +10,7 @@ export function sanitizeState(raw){
   if(!Array.isArray(raw?.nodes)||!Array.isArray(raw.wires))return null;
   const nodes=[], wires=[], ids=new Set(), ports=new Set();
   for(const node of raw.nodes){
-    if(!validId(node?.id)||ids.has(node.id)||!Object.hasOwn(byId,node.model)||
+    if(!validId(node?.id)||ids.has(node.id)||!validId(node.model)||!Object.hasOwn(byId,node.model)||
       !Number.isFinite(node.x)||!Number.isFinite(node.y))continue;
     const model=byId[node.model], values=parameters(model);
     for(const control of model.controls){
@@ -34,7 +34,7 @@ export function sanitizeState(raw){
   ids.clear();
   for(const wire of raw.wires){
     if(!validId(wire?.id)||ids.has(wire.id)||!ports.has(wire.a)||!ports.has(wire.b)||
-      wire.a===wire.b||!Object.hasOwn(cables,wire.type))continue;
+      wire.a===wire.b||!validId(wire.type)||!Object.hasOwn(cables,wire.type))continue;
     wires.push({id:wire.id,a:wire.a,b:wire.b,type:wire.type});
     ids.add(wire.id);
   }
